@@ -42,8 +42,10 @@ DATA_DIR = os.path.join(PROJECT_DIR, 'spread_data')
 
 RQ_USER = 'license'
 
+#password 默认值; 若环境变量中存在 password, 则以环境变量的值覆盖
 #password已经被修改，在邮箱中
-RQ_PASS =    "dVxyOGaOWwpfMTBwr_M1wfgGWqmtyyS1wbmHjhO3xbHoP5wxh7rgKY2yccGucBIy6dutLrQP_7htjUw62I7nNbF_G_I0DJAK3BgXvXda-oyuwnjswuDqpaDpBaN4Tj-OipdkKGoo5oYgQbHh6BsfspfN4KhQx3kIpdJFfckAXwQ=ZxV2og1mFp9NJOWWNWr9ddP0fmXV4SgjJa4ajaQs22ZAUZQzOwwA4D0iFn0gQrd4r5lJ7TOfQGDAV3KlJw0A-ZFio-lz2BGn8HZzaqkBYoZeeGmI1qfvdGubTCTg1_9fIuqnaaqtZtZNjSZ0xAKr5bZ"
+RQ_PASS = "dVxyOGaOWwpfMTBwr_M1wfgGWqmtyyS1wbmHjhO3xbHoP5wxh7rgKY2yccGucBIy6dutLrQP_7htjUw62I7nNbF_G_I0DJAK3BgXvXda-oyuwnjswuDqpaDpBaN4Tj-OipdkKGoo5oYgQbHh6BsfspfN4KhQx3kIpdJFfckAXwQ=ZxV2og1mFp9NJOWWNWr9ddP0fmXV4SgjJa4ajaQs22ZAUZQzOwwA4D0iFn0gQrd4r5lJ7TOfQGDAV3KlJw0A-ZFio-lz2BGn8HZzaqkBYoZeeGmI1qfvdGubTCTg1_9fIuqnaaqtZtZNjSZ0xAKr5bZ"
+RQ_PASS = os.environ.get('password') or RQ_PASS
  #(
     # 'TT9r7O_Tvn9xzH1S0rqi7f-lJzzFdejD5sjbDAaGqoeJRMiCksSFgIGS_CZ0eiwtIqkU6BV6gPQe2k'
     # '_u2aSxI6VkuVEMefLW7jXUFsO8Flrc5yNBvOv0lPgZ1qZKxeCqIg9F7OF9uQfYMGXSjh7qPaFr0lG'

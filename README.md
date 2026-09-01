@@ -1,0 +1,68 @@
+# rqdata — 期货跨期价差分析工具
+
+基于米筐 rqdatac 的期货跨期价差查看/对比工具。
+
+| 文件 | 用途 |
+| --- | --- |
+| `spread.py` | 两个合约的跨期价差（曲线图 / 价差 K 线图），数据缓存在 `spread_data/` |
+| `cmp.py` | 连续跨期价差（近月 vs 远月）滚动曲线，复用 `spread.py` 的缓存 |
+| `downloaddata.ipynb` / `downloaddata1.ipynb` | 批量下载合约行情 |
+| `i2505_5min_kline.ipynb` | 单合约 5 分钟 K 线示例 |
+
+用法见各文件顶部的 docstring，例如：
+
+```powershell
+python spread.py ru2606 ru2609 20260401 20260505
+python cmp.py ru 20260101 20260630 1
+```
+
+## 米筐口令配置（环境变量覆盖）
+
+所有需要口令的文件都遵循同一规则：**文件里先写死一个默认口令，若环境变量 `password` 存在则用它覆盖**。
+
+```python
+RQ_PASS = "<文件内的默认口令>"
+RQ_PASS = os.environ.get('password') or RQ_PASS
+```
+
+涉及 `spread.py`（`cmp.py` 由它导入）、`downloaddata.ipynb`、`downloaddata1.ipynb`、`i2505_5min_kline.ipynb`。
+换口令时设环境变量即可，不必改代码；不设时按文件内默认值运行。
+环境变量名为小写 `password`，Windows 下大小写不敏感。
+
+### .py 脚本
+
+在当前 PowerShell 窗口里设置，然后在**同一个窗口**运行脚本：
+
+```powershell
+$env:password = "新口令"
+python spread.py ru2606 ru2609 20260401 20260505
+```
+
+### .ipynb notebook
+
+`$env:password` 只作用于当前 PowerShell 会话，而 notebook 的 kernel 继承的是**启动它的那个进程**的环境变量，所以不能在已经开着的 VS Code / Jupyter 里指望它生效。三选一：
+
+1. **`.env` 文件（VS Code 里最省事）** — 在项目根目录建 `.env`，重启 kernel 即可生效（VS Code Jupyter 扩展会把它注入 kernel 环境）。`.env` 已在 `.gitignore` 中，不会被提交：
+
+   ```ini
+   password=新口令
+   ```
+
+2. **从设好变量的 PowerShell 启动** — 变量会被子进程继承：
+
+   ```powershell
+   $env:password = "新口令"
+   code .          # 或 jupyter lab
+   ```
+
+3. **永久写入用户环境变量** — 设置一次，之后**重启 VS Code**（仅重启 kernel 不够，VS Code 主进程的环境是启动时快照的）：
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('password', '新口令', 'User')
+   ```
+
+验证是否生效，在 notebook 里跑：
+
+```python
+import os; print(os.environ.get('password'))
+```
