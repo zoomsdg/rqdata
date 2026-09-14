@@ -5,6 +5,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `spread.py` | 两个合约的跨期价差（曲线图 / 价差 K 线图），数据缓存在 `spread_data/` |
+| `co_spread.py` | 任意条腿 + 任意系数的**组合价差**（跨品种/蝶式等），复用 `spread.py` 的下载与缓存 |
 | `cmp.py` | 连续跨期价差（近月 vs 远月）滚动曲线，复用 `spread.py` 的缓存 |
 | `downloaddata.ipynb` / `downloaddata1.ipynb` | 批量下载合约行情 |
 | `i2505_5min_kline.ipynb` | 单合约 5 分钟 K 线示例 |
@@ -13,8 +14,18 @@
 
 ```powershell
 python spread.py ru2606 ru2609 20260401 20260505
+python co_spread.py 2 y2701 1 p2701 20260701 20260905 30 --precise   # 2*豆油 - 1*棕榈油
 python cmp.py ru 20260101 20260630 1
 ```
+
+`co_spread.py` 的腿写在最前面，`<系数> <合约>` 成对给出（也支持 `2*y2701` 或裸写 `y2701` 表示系数 1）。
+不写正负号时**第一条腿为 +、其余为 −**；显式写号则以显式为准，可做三腿及以上组合：
+
+```powershell
+python co_spread.py +1 y2701 +1 p2701 -2 oi2701 20260701 20260905 1d
+```
+
+图分 N+1 栏：每条腿各自的 K 线 + 组合价差 K 线，共用同一条 x 轴，输出到 `charts/`。
 
 ## 米筐口令配置（环境变量覆盖）
 
