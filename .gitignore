@@ -2,3 +2,8 @@ __pycache__/
 *.py[cod]
 .env
 spread_data/
+
+# 结果输出 CSV (不提交)
+strength_data/
+RB_88_daily.csv
+RB_dominant_daily.csv
