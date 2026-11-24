@@ -279,12 +279,21 @@ def _plot_candles(ax, df: pd.DataFrame):
 
 def _format_x_axis(ax, index, freq: str):
     n = len(index)
-    step = max(1, n // 8)
+    step = max(1, n // 16)
     ticks = list(range(0, n, step))
     fmt = '%m-%d %H:%M' if _is_intraday(freq) else '%Y-%m-%d'
     ax.set_xticks(ticks)
     ax.set_xticklabels([index[i].strftime(fmt) for i in ticks], rotation=30, ha='right')
     ax.set_xlim(-1, n)
+
+    # x 轴是整数序号 + 固定刻度标签, 默认状态栏取不到 x 值; 这里换算回 K 线时间
+    def format_coord(x, y):
+        i = int(round(x))
+        xs = index[i].strftime(fmt) if 0 <= i < n else ''
+        return 'x={}  y={:.2f}'.format(xs, y)
+
+    for a in ax.get_shared_x_axes().get_siblings(ax):
+        a.format_coord = format_coord
 
 
 def parse_args(argv):
