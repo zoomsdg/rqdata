@@ -1,32 +1,89 @@
-# rqdata — 期货跨期价差分析工具
+# rqdata — 期货行情分析工具集
 
-基于米筐 rqdatac 的期货跨期价差查看/对比工具。
+基于米筐 rqdatac 的期货行情分析脚本集合。项目里有**三个相互独立的功能模块**，外加一组数据辅助工具，
+共用同一套行情下载与缓存（`spread.py`）和同一套米筐口令配置。
 
-| 文件 | 用途 |
-| --- | --- |
-| `spread.py` | 两个合约的跨期价差（曲线图 / 价差 K 线图），数据缓存在 `spread_data/` |
-| `co_spread.py` | 任意条腿 + 任意系数的**组合价差**（跨品种/蝶式等），复用 `spread.py` 的下载与缓存 |
-| `cmp.py` | 连续跨期价差（近月 vs 远月）滚动曲线，复用 `spread.py` 的缓存 |
-| `strength.py` | **板块内多空强弱横截面比较**：由 OHLCV+持仓量算多维指标并排名，输出到 `strength_data/` 与 `charts/` |
-| `downloaddata.ipynb` / `downloaddata1.ipynb` | 批量下载合约行情 |
-| `i2505_5min_kline.ipynb` | 单合约 5 分钟 K 线示例 |
+## 模块总览
 
-用法见各文件顶部的 docstring，例如：
+先找到自己要做的事，再看对应章节：
 
-```powershell
-python spread.py ru2606 ru2609 20260401 20260505
-python co_spread.py 2 y2701 1 p2701 20260701 20260905 30 --precise   # 2*豆油 - 1*棕榈油
-python cmp.py ru 20260101 20260630 1
+| 我想… | 用哪个 | 章节 |
+| --- | --- | --- |
+| 看两个合约的跨期价差（曲线 / K 线） | `spread.py` | [一、价差分析](#一价差分析) |
+| 看任意多条腿、任意系数的组合价差（跨品种、蝶式） | `co_spread.py` | [一、价差分析](#一价差分析) |
+| 看某品种"下月 vs 下月+N"连续滚动的跨期价差 | `cmp.py` | [一、价差分析](#一价差分析) |
+| 比较一个板块内各品种谁强谁弱 | `strength.py` | [二、板块强弱](#二板块强弱) |
+| 检验强弱分对未来有没有预测力 | `ic.py` | [二、板块强弱](#二板块强弱) |
+| 查看本地缓存的行情数据 | `peek.py` | [三、数据工具](#三数据工具) |
+| 批量下载行情、取主力合约、导出合约信息 | `*.ipynb` | [三、数据工具](#三数据工具) |
+
+文件依赖关系（箭头表示"导入/读取"）：
+
+```
+                    ┌── co_spread.py   组合价差
+spread.py ◄─────────┼── cmp.py         连续跨期价差
+(下载 + 缓存 +      ├── peek.py        查看缓存
+ 绘图 + 口令)       └── strength.py ◄── ic.py   板块强弱 / 预测力检验
+                          │
+                          └── all_infor.csv   (合约信息快照, 由 downloaddata1.ipynb 导出)
 ```
 
-`co_spread.py` 的腿写在最前面，`<系数> <合约>` 成对给出（也支持 `2*y2701` 或裸写 `y2701` 表示系数 1）。
+### 目录说明
+
+| 目录 / 文件 | 内容 | 是否提交 |
+| --- | --- | --- |
+| `spread_data/` | 米筐行情缓存 `<合约>_<周期>.pickle`，所有 .py 脚本共用 | 否（`.gitignore`，早期少量已提交） |
+| `charts/` | 各脚本输出的图表 PNG，文件名前缀标明来源（见下） | 按需 |
+| `cmp_data/` | `cmp.py` 输出的价差明细 CSV | 已有的保留 |
+| `strength_data/` | `strength.py` 输出的横截面明细 CSV | 否（结果文件） |
+| `all_infor.csv` | 全市场期货合约信息快照，`strength.py` 用它取板块与品种 | **是（输入文件）** |
+| `10min/` | notebook 下载的分钟线 CSV，供 `process.py` 使用 | 是 |
+
+`charts/` 文件名前缀：`spread_` / `kline_` ← `spread.py`；`cospread_` / `cokline_`（`_value` / `_ratio`）← `co_spread.py`；
+`cmp_` ← `cmp.py`；`strength_` ← `strength.py`。
+
+### 通用约定
+
+- **日期**一律 `YYYYMMDD`；`end_date` 省略时取今天。
+- **周期**：纯数字表示分钟（`5` / `30` / `120`），带单位直接用（`15m` / `1d` / `1w`）。
+- **合约代码**大小写均可：具体合约 `ru2609`；主力连续 `RU88`；指数 `RU99`。
+- **缓存**：先读 `spread_data/`，覆盖不到请求区间才联网下载；米筐登录失败时会降级使用已有缓存。
+- 首次使用前先配置米筐口令，见 [四、米筐口令配置](#四米筐口令配置)。
+
+---
+
+## 一、价差分析
+
+### 1.1 `spread.py` — 两合约跨期价差
+
+价差 = 近月 − 远月。不给周期时画"两腿收盘曲线 + 价差曲线"；给了周期时画"两腿 K 线 + 价差 K 线"三栏图。
+
+```powershell
+python spread.py ru2606 ru2609 20260401 20260505              # 日线曲线图
+python spread.py sp2611 sp2701 20260701 20260905 5            # 5 分钟 K 线
+python spread.py sp2611 sp2701 20260701 20260905 30 --precise # 用 1 分钟数据修正价差影线
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `<leg1> <leg2>` | 两个合约 |
+| `<start> [end] [period]` | 区间与周期 |
+| `--chart auto\|line\|candle` | 强制曲线或 K 线 |
+| `--precise` | 价差 K 线的高低点默认是两腿极值的包络（偏大），加此项用 1 分钟数据算真实极值 |
+
+### 1.2 `co_spread.py` — 多腿组合价差
+
+腿写在最前面，`<系数> <合约>` 成对给出（也支持 `2*y2701`，或裸写 `y2701` 表示系数 1）。
 不写正负号时**第一条腿为 +、其余为 −**；显式写号则以显式为准，可做三腿及以上组合：
 
 ```powershell
-python co_spread.py +1 y2701 +1 p2701 -2 oi2701 20260701 20260905 1d
+python co_spread.py 2 y2701 1 p2701 20260701 20260905 30 --precise   # 2*豆油 - 1*棕榈油
+python co_spread.py +1 y2701 +1 p2701 -2 oi2701 20260701 20260905 1d # 三腿
 ```
 
-跨品种时各腿单位、合约乘数不同，直接加减报价没有经济含义，用 `--mode` 切换价差口径：
+图分 N+1 栏：每条腿各自的 K 线 + 组合价差 K 线，共用同一条 x 轴。
+
+**跨品种必看**：各腿单位、合约乘数不同，直接加减报价没有经济含义，用 `--mode` 切换价差口径：
 
 | `--mode` | 计算 | 适用 |
 | --- | --- | --- |
@@ -39,7 +96,25 @@ python co_spread.py 1 sc2701 1 bu2701 20260701 20260905 1d --mode value --neutra
 python co_spread.py sc2701 bu2701 20260701 20260905 1d --mode ratio
 ```
 
-## 板块强弱横截面（`strength.py`）
+### 1.3 `cmp.py` — 连续滚动跨期价差
+
+对区间内每个交易日，取所在月 M，计算"下月合约 − 下月+gap 月合约"的收盘价差，拼成一条连续曲线，
+用于观察某品种跨期结构的季节性和长期水平。
+
+```powershell
+python cmp.py ru 20260101 20260630 1    # 1 月的交易日 -> RU2602 - RU2603
+python cmp.py ru 20260101 20260630 2    # 1 月的交易日 -> RU2602 - RU2604
+```
+
+输出：图表到 `charts/cmp_*.png`，明细到 `cmp_data/cmp_*.csv`。
+
+---
+
+## 二、板块强弱
+
+两个脚本配套使用：先用 `strength.py` 看**当下**谁强谁弱，再用 `ic.py` 验证这个强弱分**历史上**有没有预测力、该顺着做还是反着做。
+
+### 2.1 `strength.py` — 板块内多空强弱横截面
 
 只用每根 K 线的六个字段 `open/high/low/close/volume/open_interest`（有 `total_turnover`
 时额外用于 VWAP 与流动性），算出七个维度的无量纲指标，再在**同一时刻**做横截面排名：
@@ -65,7 +140,7 @@ python strength.py ru cu al zn ni 20260901 20260915 --freq 30m              # �
 带数字的按具体合约原样使用。常用开关：`--window` 回看窗口、`--session all|day` 时段、
 `--norm rank|z` 横截面归一方式、`--asof` 指定截面时刻、`--min-liq` 剔除临近交割的僵尸合约。
 
-### 夜盘结构不一致（务必注意）
+#### 夜盘结构不一致（务必注意）
 
 板块内夜盘结构混合是常态：农产品 7 个品种只有 CS 有夜盘，有色的 LC/PS/SI 无夜盘，
 贵金属 AG/AU 交易到 02:30 而 PD/PT 无夜盘。**`--window` 按 bar 数给时，不同品种覆盖的
@@ -82,7 +157,7 @@ python strength.py ru cu al zn ni 20260901 20260915 --freq 30m              # �
 - **`--window 3d`**（推荐）按各品种自己的 bar/日折算，保留夜盘，覆盖同样多的交易日
 - **`--session day`** 只用公共日盘时段，所有品种落在同一个时钟上，代价是丢掉夜盘信息
 
-### 主力连续合约的换月
+#### 主力连续合约的换月
 
 `XX88` 是拼接序列，换月时新旧主力的**成交量和持仓量属于两个不同的合约，根本接不上**——
 价格还能靠回补接，量仓不能。所以按两层处理：
@@ -130,9 +205,50 @@ python strength.py rb hc i 20260801 20260902 --freq 30m --window 3d
   `VR` 低→均值回复占优，更适合做「多最强/空最弱」的反向配对。分钟级 `VR` 会被买卖价差
   跳动系统性压低，所以分钟线的判读阈值用 0.80/1.00，日线以上才用 0.95/1.05。
 
-图分 N+1 栏：每条腿各自的 K 线 + 组合价差 K 线，共用同一条 x 轴，输出到 `charts/`。
 
-## 米筐口令配置（环境变量覆盖）
+### 2.2 `ic.py` — 强弱分预测力检验
+
+回答"今天算出的强弱分，对未来到底有没有预测力"。对每个历史截面算强弱分，与未来 h 根 K 线的收益做比较。
+参数与 `strength.py` 基本一致。
+
+```powershell
+python ic.py --sector 有色 20260401 20260920 --freq 30m --window 3d
+python ic.py cu al zn ni pb sn 20260401 20260920 --freq 1d --window 5
+python ic.py --sector 焦煤钢矿 20260101 20260920 --freq 30m --window 3d --horizons 1,4,8,16
+```
+
+| 输出指标 | 含义 | 怎么读 |
+| --- | --- | --- |
+| Rank IC | 强弱分排名与未来收益排名的 Spearman 相关 | >0 强者恒强（顺做）；<0 反转（反做）；≈0 无预测力 |
+| IC_IR | IC 均值 / IC 标准差 | \|IC_IR\| < 0.3 基本不值得交易 |
+| t 值 | IC 均值的 t 统计量 | \|t\| < 2 可能只是噪声 |
+| TopBot | 做多前 1/3、做空后 1/3 的等权组合收益 | 已对冲板块整体方向 |
+
+| 专有参数 | 说明 |
+| --- | --- |
+| `--horizons 1,4,8` | 未来多少根 K 线，默认按周期自动给 |
+| `--lag 1` | 信号出来后隔几根才建仓；默认 1 防前视，设 0 会让 IC 虚高 |
+| `--step` / `--frac` | 每隔几根取一个截面 / 多空各取多少比例 |
+
+结果只打印在终端，不写文件。
+
+---
+
+## 三、数据工具
+
+| 文件 | 用途 | 用法 |
+| --- | --- | --- |
+| `peek.py` | 查看 `spread_data/` 里的缓存：概览、某天数据、交易时段结构（有无夜盘、每日 bar 数） | `python peek.py --list`<br>`python peek.py PK88 5m --day 20260918`<br>notebook 中 `from peek import peek; df = peek('PK88_5m')` |
+| `downloaddata1.ipynb` | 导出 `all_infor.csv`（全市场合约信息）；按合约批量下载分钟线到 `10min/` | 在 VS Code / Jupyter 中逐格运行 |
+| `downloaddata.ipynb` | 批量下载指数（`XX99`）/ 主力连续（`XX88`）行情；生成主力切换表 | 同上，下载路径写在格子里，按需修改 |
+| `i2505_5min_kline.ipynb` | 示例：取单合约（I2505）指定时刻前 N 个交易日的 5 分钟 K 线并画图 | 同上 |
+| `process.py` | 列出 `10min/` 下的合约 CSV，按到期排序并给出每个合约"到期前 3 个月 / 前 1 个月"的日期 | `python process.py` |
+
+> 想更新 `strength.py` 用的板块/品种列表时，重跑 `downloaddata1.ipynb` 中导出 `all_infor.csv` 的格子。
+
+---
+
+## 四、米筐口令配置
 
 所有需要口令的文件都遵循同一规则：**文件里先写死一个默认口令，若环境变量 `password` 存在则用它覆盖**。
 
@@ -141,11 +257,11 @@ RQ_PASS = "<文件内的默认口令>"
 RQ_PASS = os.environ.get('password') or RQ_PASS
 ```
 
-涉及 `spread.py`（`cmp.py` 由它导入）、`downloaddata.ipynb`、`downloaddata1.ipynb`、`i2505_5min_kline.ipynb`。
+涉及 `spread.py`（所有 .py 脚本都经由它取口令）、`downloaddata.ipynb`、`downloaddata1.ipynb`、`i2505_5min_kline.ipynb`。
 换口令时设环境变量即可，不必改代码；不设时按文件内默认值运行。
 环境变量名为小写 `password`，Windows 下大小写不敏感。
 
-### .py 脚本
+#### .py 脚本
 
 在当前 PowerShell 窗口里设置，然后在**同一个窗口**运行脚本：
 
@@ -154,7 +270,7 @@ $env:password = "新口令"
 python spread.py ru2606 ru2609 20260401 20260505
 ```
 
-### .ipynb notebook
+#### .ipynb notebook
 
 `$env:password` 只作用于当前 PowerShell 会话，而 notebook 的 kernel 继承的是**启动它的那个进程**的环境变量，所以不能在已经开着的 VS Code / Jupyter 里指望它生效。三选一：
 
