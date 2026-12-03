@@ -49,6 +49,7 @@
 输出:
     strength_data/strength_<tag>_<freq>_<start>_<end>.csv   横截面明细
     charts/strength_<tag>_<freq>_<start>_<end>.png          强弱榜 + 维度热力图
+    strength_data/strength_<tag>_<freq>_<start>_<end>.txt   文字报告(首行为调用命令)
 
 --------------------------------------------------------------------------
 指标体系(全部无量纲, 或已除以自身波动, 因此可跨品种比较)
@@ -1047,6 +1048,54 @@ def plot_report(rep, dims, tag, freq, start, end, window):
     return path
 
 
+class _Tee:
+    """把 stdout 同时抄一份到内存, 供最后写 txt 报告。"""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.buf = []
+
+    def write(self, s):
+        self.buf.append(s)
+        return self.stream.write(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+# 逐标的的取数/清洗流水, 不进 txt 报告
+_LOG_NOISE = ('[source]', '[clean]', '[ok]', '[data]', '[chart]')
+
+
+def _command_line(argv):
+    def q(t):
+        return '"{}"'.format(t) if (not t or re.search(r'[\s"\'$;&|]', t)) else t
+    return ' '.join(['python', 'strength.py'] + [q(t) for t in argv])
+
+
+def save_text_report(log_text, argv, path):
+    lines, skip_cont = [], False
+    for ln in log_text.splitlines():
+        if ln.startswith(_LOG_NOISE):
+            skip_cont = True
+            continue
+        if skip_cont and ln.startswith(' ') and ln.strip():
+            continue        # 噪声行的缩进续行
+        skip_cont = False
+        lines.append(ln)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    header = ['调用命令: ' + _command_line(argv),
+              '生成时间: ' + dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+              '']
+    with open(path, 'w', encoding='utf-8-sig') as f:
+        f.write('\n'.join(header + lines).rstrip() + '\n')
+    return path
+
+
 # ------------------------------------------------------------------ CLI ----
 
 def build_parser():
@@ -1086,7 +1135,19 @@ def build_parser():
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
+    if args.list_sectors:
+        return _run(args, argv, None)
+    tee = _Tee(sys.stdout)
+    sys.stdout = tee
+    try:
+        return _run(args, argv, tee)
+    finally:
+        sys.stdout = tee.stream
+
+
+def _run(args, argv, tee):
 
     if args.list_sectors:
         for sector, syms in sorted(load_sector_map().items()):
@@ -1159,6 +1220,10 @@ def main(argv=None):
     csv_path = os.path.join(OUT_DIR, 'strength_{}_{}_{}_{}.csv'.format(tag, freq, start, end))
     rep.to_csv(csv_path, encoding='utf-8-sig')
     print('[data]  已保存 {}'.format(csv_path))
+    if tee is not None:
+        txt_path = os.path.splitext(csv_path)[0] + '.txt'
+        save_text_report(''.join(tee.buf), argv, txt_path)
+        print('[text]  已保存 {}'.format(txt_path))
 
     if not args.no_chart:
         plot_report(rep, dims, tag, freq, start, end, args.window)
