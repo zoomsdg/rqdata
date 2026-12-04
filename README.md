@@ -14,6 +14,7 @@
 | 看某品种"下月 vs 下月+N"连续滚动的跨期价差 | `cmp.py` | [一、价差分析](#一价差分析) |
 | 比较一个板块内各品种谁强谁弱 | `strength.py` | [二、板块强弱](#二板块强弱) |
 | 检验强弱分对未来有没有预测力 | `ic.py` | [二、板块强弱](#二板块强弱) |
+| 定时跑强弱榜，把最强/最弱两个发邮件 | `strength_mail.py` | [二、板块强弱](#二板块强弱) |
 | 查看本地缓存的行情数据 | `peek.py` | [三、数据工具](#三数据工具) |
 | 批量下载行情、取主力合约、导出合约信息 | `*.ipynb` | [三、数据工具](#三数据工具) |
 
@@ -24,6 +25,8 @@
 spread.py ◄─────────┼── cmp.py         连续跨期价差
 (下载 + 缓存 +      ├── peek.py        查看缓存
  绘图 + 口令)       └── strength.py ◄── ic.py   板块强弱 / 预测力检验
+                          ▲
+                          └── strength_mail.py   定时发邮件
                           │
                           └── all_infor.csv   (合约信息快照, 由 downloaddata1.ipynb 导出)
 ```
@@ -42,13 +45,15 @@ spread.py ◄─────────┼── cmp.py         连续跨期价
 `charts/` 文件名前缀：`spread_` / `kline_` ← `spread.py`；`cospread_` / `cokline_`（`_value` / `_ratio`）← `co_spread.py`；
 `cmp_` ← `cmp.py`；`strength_` ← `strength.py`。
 
+口令文件：`.env`（本地口令，**不提交**）/ `.env.example`（模板，提交），见 [四、口令配置](#四口令配置米筐-license--邮箱)。
+
 ### 通用约定
 
 - **日期**一律 `YYYYMMDD`；`end_date` 省略时取今天。
 - **周期**：纯数字表示分钟（`5` / `30` / `120`），带单位直接用（`15m` / `1d` / `1w`）。
 - **合约代码**大小写均可：具体合约 `ru2609`；主力连续 `RU88`；指数 `RU99`。
 - **缓存**：先读 `spread_data/`，覆盖不到请求区间才联网下载；米筐登录失败时会降级使用已有缓存。
-- 首次使用前先配置米筐口令，见 [四、米筐口令配置](#四米筐口令配置)。
+- 首次使用前先在 `.env` 中配置米筐口令，见 [四、口令配置](#四口令配置米筐-license--邮箱)。
 
 ---
 
@@ -232,6 +237,23 @@ python ic.py --sector 焦煤钢矿 20260101 20260920 --freq 30m --window 3d --ho
 
 结果只打印在终端，不写文件。
 
+### 定时发邮件 `strength_mail.py`
+
+依次运行文件开头 `COMMANDS` 里的 strength.py 命令（直接粘贴命令行，一行一条），每条发一封邮件，主题形如：
+
+```
+CU,LC;SI,PS 【2026-12-04 14:30】 有色 20260901 f 30m w 3d
+```
+
+`;` 前是最强两个，后是最弱两个，都按从强到弱排列；正文附强弱分和 txt 文字报告。命令失败时发一封以"[失败]"开头的通知邮件，运行日志写在 `strength_mail.log`。
+
+```powershell
+python strength_mail.py                       # 跑 COMMANDS 里的全部命令
+python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m --window 3d"
+```
+
+作为 Windows 计划任务运行：程序填 python.exe 的绝对路径，参数填 `strength_mail.py`，"起始于"填项目目录。命令里不写 end_date，每次都会取到最新截面。邮箱账号、授权码和收件人放在 `.env`，见 [四、口令配置](#四口令配置米筐-license--邮箱)。
+
 ---
 
 ## 三、数据工具
@@ -248,53 +270,26 @@ python ic.py --sector 焦煤钢矿 20260101 20260920 --freq 30m --window 3d --ho
 
 ---
 
-## 四、米筐口令配置
+## 四、口令配置（米筐 license / 邮箱）
 
-所有需要口令的文件都遵循同一规则：**文件里先写死一个默认口令，若环境变量 `password` 存在则用它覆盖**。
+口令**一律不写进代码和 notebook**，放在项目根目录的 `.env` 文件里。`.env` 已在 `.gitignore` 中，不会被提交；仓库里只提交模板 `.env.example`。
 
-```python
-RQ_PASS = "<文件内的默认口令>"
-RQ_PASS = os.environ.get('password') or RQ_PASS
-```
-
-涉及 `spread.py`（所有 .py 脚本都经由它取口令）、`downloaddata.ipynb`、`downloaddata1.ipynb`、`i2505_5min_kline.ipynb`。
-换口令时设环境变量即可，不必改代码；不设时按文件内默认值运行。
-环境变量名为小写 `password`，Windows 下大小写不敏感。
-
-#### .py 脚本
-
-在当前 PowerShell 窗口里设置，然后在**同一个窗口**运行脚本：
+首次使用（或换一台机器）：
 
 ```powershell
-$env:password = "新口令"
-python spread.py ru2606 ru2609 20260401 20260505
+copy .env.example .env      # 然后编辑 .env 填入真实值
 ```
 
-#### .ipynb notebook
-
-`$env:password` 只作用于当前 PowerShell 会话，而 notebook 的 kernel 继承的是**启动它的那个进程**的环境变量，所以不能在已经开着的 VS Code / Jupyter 里指望它生效。三选一：
-
-1. **`.env` 文件（VS Code 里最省事）** — 在项目根目录建 `.env`，重启 kernel 即可生效（VS Code Jupyter 扩展会把它注入 kernel 环境）。`.env` 已在 `.gitignore` 中，不会被提交：
-
-   ```ini
-   password=新口令
-   ```
-
-2. **从设好变量的 PowerShell 启动** — 变量会被子进程继承：
-
-   ```powershell
-   $env:password = "新口令"
-   code .          # 或 jupyter lab
-   ```
-
-3. **永久写入用户环境变量** — 设置一次，之后**重启 VS Code**（仅重启 kernel 不够，VS Code 主进程的环境是启动时快照的）：
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('password', '新口令', 'User')
-   ```
-
-验证是否生效，在 notebook 里跑：
-
-```python
-import os; print(os.environ.get('password'))
+```ini
+password=米筐 license
+SMTP_USER=发件邮箱
+SMTP_TOKEN=邮箱 SMTP 授权码
+MAIL_TO=收件邮箱1,收件邮箱2
 ```
+
+读取由 `envconf.py` 完成：`spread.py`（所有 .py 脚本都经由它取口令）、`strength_mail.py` 和各 notebook 都 `from envconf import require`。它按文件位置找 `.env`，所以从任何工作目录运行、或作为 Windows 计划任务运行都能读到。
+
+- **已存在的同名环境变量优先于 `.env`**：临时换口令可以在当前 PowerShell 窗口里 `$env:password = "新口令"`，再在同一个窗口里运行脚本。
+- 缺少某项配置时，脚本会提示该在 `.env` 里加哪一行。
+- notebook 修改 `.env` 后重启 kernel 即可生效。
+- 环境变量名为小写 `password`，Windows 下大小写不敏感。

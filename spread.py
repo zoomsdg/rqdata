@@ -39,22 +39,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from envconf import require  # 读取 .env 里的口令
+
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(PROJECT_DIR, 'spread_data')
 
 RQ_USER = 'license'
-
-#password 默认值; 若环境变量中存在 password, 则以环境变量的值覆盖
-#password已经被修改，在邮箱中
-RQ_PASS = "dVxyOGaOWwpfMTBwr_M1wfgGWqmtyyS1wbmHjhO3xbHoP5wxh7rgKY2yccGucBIy6dutLrQP_7htjUw62I7nNbF_G_I0DJAK3BgXvXda-oyuwnjswuDqpaDpBaN4Tj-OipdkKGoo5oYgQbHh6BsfspfN4KhQx3kIpdJFfckAXwQ=ZxV2og1mFp9NJOWWNWr9ddP0fmXV4SgjJa4ajaQs22ZAUZQzOwwA4D0iFn0gQrd4r5lJ7TOfQGDAV3KlJw0A-ZFio-lz2BGn8HZzaqkBYoZeeGmI1qfvdGubTCTg1_9fIuqnaaqtZtZNjSZ0xAKr5bZ"
-RQ_PASS = os.environ.get('password') or RQ_PASS
- #(
-    # 'TT9r7O_Tvn9xzH1S0rqi7f-lJzzFdejD5sjbDAaGqoeJRMiCksSFgIGS_CZ0eiwtIqkU6BV6gPQe2k'
-    # '_u2aSxI6VkuVEMefLW7jXUFsO8Flrc5yNBvOv0lPgZ1qZKxeCqIg9F7OF9uQfYMGXSjh7qPaFr0lG'
-    # 'ta7jYE885szM3Lig=f_mqwaGkfNxGIVV8Y17_fmfQc85WBjZIWufuq4oiX5XvlvmtjhpxXx1s1Zi'
-    # 'EfTeFYq3vCtg1bs0XARSEmJ3ljo-eS9OqfinaMfEeM19hGqYJvlSWRs-wl0GoVpONX9pSdiIzcMd'
-    # '_v28mCw3cHsigJekFAZMSJqOIykDuI3RvwY4='
-#)
+# 米筐 license 不写进代码: 放在项目根目录 .env 的 password=... (见 .env.example),
+# 或环境变量 password; 由 envconf 读取, 已有环境变量优先于 .env。
+RQ_PASS = os.environ.get('password', '')
 
 _RQ_INITED = False
 
@@ -69,7 +62,7 @@ def _init_rq():
     if _RQ_INITED:
         return
     import rqdatac
-    rqdatac.init(username=RQ_USER, password=RQ_PASS)
+    rqdatac.init(username=RQ_USER, password=require('password', '米筐 license'))
     _RQ_INITED = True
 
 
