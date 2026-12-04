@@ -12,6 +12,8 @@
 邮件主题/正文首行形如:
     PL,PP;SP,UR 【2026-12-04 14:30】 有色 20260901 f 30m w 3d
 其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱)。
+非交易日(周末/节假日, 按米筐交易日历)直接退出不发邮件, 强制运行加 --force。
+截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧 截面MM-DD HH:MM]。
 正文附 strength.py 的 txt 文字报告。
 
 不写 end_date 时 strength.py 默认截止到今天, 定时任务里推荐这样写, 每次都是最新截面。
@@ -67,6 +69,7 @@ def mail_config():
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 STRENGTH_PY = os.path.join(PROJECT_DIR, 'strength.py')
 LOG_FILE = os.path.join(PROJECT_DIR, 'strength_mail.log')
+STALE_BEFORE = None   # 截面早于这一天(上一个交易日)视为数据过旧, 由 main 设置
 
 
 def log(msg):
@@ -176,19 +179,77 @@ def process(cmd):
     strong, weak = names[:n], names[-n:]
     stamp = dt.datetime.now().strftime('%Y-%m-%d %H:%M')
     line = '{};{} 【{}】 {}'.format(','.join(strong), ','.join(weak), stamp, desc)
+    asof = pd.to_datetime(rep['asof'], errors='coerce').max() if 'asof' in rep else pd.NaT
+    if pd.notna(asof) and STALE_BEFORE and asof.date() < STALE_BEFORE:
+        # 米筐登录失败时 strength.py 会退回旧缓存, 这里提醒结果不是最新
+        line = '[数据过旧 截面{}] '.format(asof.strftime('%m-%d %H:%M')) + line
 
     detail = ['{:<8} {:>7.1f}'.format(nm, s) for nm, s in zip(names, rep['强弱分'])]
     body = '\n'.join([line, '',
-                      '截面时间: {}'.format(rep['asof'].max() if 'asof' in rep else 'NA'),
+                      '截面时间: {}'.format(asof if pd.notna(asof) else 'NA'),
                       '调用命令: {}'.format(cmd), '',
                       '强弱分(强->弱):'] + detail + ['', '-' * 60, txt])
     log('结果: {}'.format(line))
     return send_email(line, body)
 
 
+CALENDAR_CSV = os.path.join(PROJECT_DIR, 'spread_data', 'trading_dates.csv')
+
+
+def trading_dates(year):
+    """当年交易日(含节假日休市信息)。优先米筐在线取并缓存; 取不到用缓存; 都没有返回 None。"""
+    try:
+        import spread
+        import rqdatac
+        spread._init_rq()
+        days = rqdatac.get_trading_dates('{}0101'.format(year), '{}1231'.format(year), market='cn')
+        days = sorted(pd.Timestamp(d).date() for d in days)
+        if days:
+            os.makedirs(os.path.dirname(CALENDAR_CSV), exist_ok=True)
+            old = _read_calendar()
+            keep = [d for d in old if d.year != year]
+            pd.Series(sorted(keep + days), name='date').to_csv(CALENDAR_CSV, index=False)
+            return days
+    except BaseException as e:      # 含 SystemExit(缺口令) 与认证失败
+        log('[calendar] 在线取交易日历失败, 改用本地缓存: {}'.format(str(e).splitlines()[0][:120]))
+    days = [d for d in _read_calendar() if d.year == year]
+    return days or None
+
+
+def _read_calendar():
+    if not os.path.exists(CALENDAR_CSV):
+        return []
+    return [d.date() for d in pd.to_datetime(pd.read_csv(CALENDAR_CSV)['date'])]
+
+
+def check_trading_day(today):
+    """返回 (是否交易日, 上一个交易日或 None)。没有日历时只按周末判断。"""
+    days = trading_dates(today.year)
+    if days is None:
+        log('[calendar] 无交易日历, 只按周末判断(节假日识别不到)')
+        prev = today - dt.timedelta(days=1)
+        while prev.weekday() >= 5:
+            prev -= dt.timedelta(days=1)
+        return today.weekday() < 5, prev
+    prev = [d for d in days if d < today]
+    if not prev:                    # 年初第一天, 上一个交易日在去年
+        last = trading_dates(today.year - 1) or []
+        prev = last
+    return today in days, (prev[-1] if prev else None)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    force = '--force' in argv
+    argv = [a for a in argv if a != '--force']
     commands = argv or COMMANDS
+    today = dt.date.today()
+    is_trading, prev_day = check_trading_day(today)
+    if not is_trading and not force:
+        log('今天 {} 不是交易日(周末/节假日), 不运行、不发邮件。强制运行加 --force'.format(today))
+        return 0
+    global STALE_BEFORE
+    STALE_BEFORE = prev_day
     ok = True
     for cmd in commands:
         try:
