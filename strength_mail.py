@@ -9,12 +9,11 @@
 多条按顺序执行, 每条单独发一封邮件。也可以临时在命令行给一条:
     python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m --window 3d"
 
-邮件主题/正文首行形如:
-    PL,PP;SP,UR 【2026-12-04 14:30】 有色 20260901 f 30m w 3d
+邮件只有主题, 正文为空(明细见 strength_data/ 下的 csv/txt 报告), 主题形如:
+    PL,PP;SP,UR. 2026-12-04 14:30 有色 20260901 f 30m w 3d
 其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱)。
 非交易日(周末/节假日, 按米筐交易日历)直接退出不发邮件, 强制运行加 --force。
 截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧 截面MM-DD HH:MM]。
-正文附 strength.py 的 txt 文字报告。
 
 不写 end_date 时 strength.py 默认截止到今天, 定时任务里推荐这样写, 每次都是最新截面。
 米筐 license 与邮箱账号/授权码都放在项目根目录 .env(不提交, 模板见 .env.example),
@@ -145,7 +144,7 @@ def display_names(codes):
 
 
 def run_strength(argv):
-    """跑 strength.py, 返回 (报告 DataFrame, txt 报告文本, 完整输出)。"""
+    """跑 strength.py, 返回按强弱分排好序的报告 DataFrame。"""
     env = dict(os.environ, PYTHONIOENCODING='utf-8', MPLBACKEND='Agg')  # Agg: plt.show 不阻塞
     cmd = [PYTHON or sys.executable, STRENGTH_PY] + argv
     proc = subprocess.run(cmd, cwd=PROJECT_DIR, env=env, capture_output=True,
@@ -158,39 +157,28 @@ def run_strength(argv):
         raise RuntimeError('输出中找不到结果 CSV 路径\n{}'.format(out[-3000:]))
     csv_path = m.group(1).strip()
     rep = pd.read_csv(csv_path, index_col=0, encoding='utf-8-sig')
-    rep = rep.sort_values('强弱分', ascending=False)
-    txt_path = os.path.splitext(csv_path)[0] + '.txt'
-    txt = ''
-    if os.path.exists(txt_path):
-        with open(txt_path, encoding='utf-8-sig') as f:
-            txt = f.read()
-    return rep, txt, out
+    return rep.sort_values('强弱分', ascending=False)
 
 
 def process(cmd):
     argv = parse_command(cmd)
     desc = short_desc(argv)
     log('开始: {}'.format(cmd))
-    rep, txt, _ = run_strength(argv)
+    rep = run_strength(argv)
     if len(rep) < 2:
         raise RuntimeError('有效标的不足 2 个, 无法排强弱')
     n = min(TOP_N, len(rep) // 2) or 1
     names = display_names(list(rep.index))
     strong, weak = names[:n], names[-n:]
     stamp = dt.datetime.now().strftime('%Y-%m-%d %H:%M')
-    line = '{};{} 【{}】 {}'.format(','.join(strong), ','.join(weak), stamp, desc)
+    line = '{};{}. {} {}'.format(','.join(strong), ','.join(weak), stamp, desc)
     asof = pd.to_datetime(rep['asof'], errors='coerce').max() if 'asof' in rep else pd.NaT
     if pd.notna(asof) and STALE_BEFORE and asof.date() < STALE_BEFORE:
         # 米筐登录失败时 strength.py 会退回旧缓存, 这里提醒结果不是最新
         line = '[数据过旧 截面{}] '.format(asof.strftime('%m-%d %H:%M')) + line
 
-    detail = ['{:<8} {:>7.1f}'.format(nm, s) for nm, s in zip(names, rep['强弱分'])]
-    body = '\n'.join([line, '',
-                      '截面时间: {}'.format(asof if pd.notna(asof) else 'NA'),
-                      '调用命令: {}'.format(cmd), '',
-                      '强弱分(强->弱):'] + detail + ['', '-' * 60, txt])
     log('结果: {}'.format(line))
-    return send_email(line, body)
+    return send_email(line, '')         # 只用主题, 正文留空
 
 
 CALENDAR_CSV = os.path.join(PROJECT_DIR, 'spread_data', 'trading_dates.csv')

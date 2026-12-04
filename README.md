@@ -242,10 +242,10 @@ python ic.py --sector 焦煤钢矿 20260101 20260920 --freq 30m --window 3d --ho
 依次运行文件开头 `COMMANDS` 里的 strength.py 命令（直接粘贴命令行，一行一条），每条发一封邮件，主题形如：
 
 ```
-CU,LC;SI,PS 【2026-12-04 14:30】 有色 20260901 f 30m w 3d
+AO,LC;NI,SN. 2026-12-04 15:10 有色 20260901 f 30m w 3d
 ```
 
-`;` 前是最强两个，后是最弱两个，都按从强到弱排列；正文附强弱分和 txt 文字报告。命令失败时发一封以"[失败]"开头的通知邮件，运行日志写在 `strength_mail.log`。
+`;` 前是最强两个，后是最弱两个，都按从强到弱排列。邮件只有主题、正文为空，明细见 `strength_data/` 下的 csv/txt 报告。命令失败时发一封以"[失败]"开头的通知邮件，运行日志写在 `strength_mail.log`。
 
 ```powershell
 python strength_mail.py                       # 跑 COMMANDS 里的全部命令
