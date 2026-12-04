@@ -24,7 +24,9 @@
     python spread.py sp2611 sp2701 20260701 20260905 30 --precise
 
 数据从米筐(rqdatac)获取并以 pickle 形式缓存到本项目下的 spread_data/。
-再次运行时优先读取本地缓存，缓存覆盖不到请求区间时才重新下载。
+再次运行时优先读取本地缓存: 缓存前端已覆盖、只缺尾部时只增量下载缺的那几天
+(从缓存最后一天起, 拼到缓存尾部); 前端也不覆盖时才整段重新下载。
+请求截止到今天时, 即使缓存里已有今天的 bar 也会补取一次(防止盘中运行留下残缺数据)。
 """
 
 import argparse
@@ -140,6 +142,34 @@ def _wide_window(freq: str, req_start_d: dt.date, req_end_d: dt.date):
     return start, end
 
 
+def _append_tail(code: str, freq: str, cached: pd.DataFrame, c_end: dt.date, need_end_d: dt.date):
+    """增量更新: 只从米筐取缓存最后一天起到 need_end_d 的数据, 拼到缓存尾部并写回。
+
+    从缓存最后一根 bar 的**日历日**重取(而不是次日): 期货分钟线按交易日取数, 夜盘
+    bar 的日历日早于其交易日, 从这一天重取能保证不漏; 那一天若是盘中残缺数据也一并刷新。
+    重叠部分以新数据为准。下载失败或无新数据时返回 None/原缓存, 由调用方决定是否降级。
+    """
+    start = c_end.strftime('%Y%m%d')
+    end = need_end_d.strftime('%Y%m%d')
+    try:
+        new = _download(code, freq, start, end)
+    except Exception as e:
+        print(f'[warn] {code} ({freq})  增量下载失败: {e}')
+        print(f'[source] {code} ({freq})  降级使用本地缓存'
+              f'  [{cached.index.min().date()}, {c_end}]')
+        return cached
+    if new is None or new.empty:
+        print(f'[source] {code} ({freq})  米筐无新数据, 使用本地缓存  [{cached.index.min().date()}, {c_end}]')
+        return cached
+    old_rows = len(cached)
+    df = pd.concat([cached[cached.index < new.index.min()], new])
+    df = df[~df.index.duplicated(keep='last')].sort_index()
+    df.to_pickle(_cache_path(code, freq))
+    print(f'[source] {code} ({freq})  增量更新 {start} -> {end}: 下载 {len(new)} 行, '
+          f'缓存 {old_rows} -> {len(df)} 行  [{df.index.min().date()}, {df.index.max().date()}]')
+    return df
+
+
 def _ensure_data(code: str, freq: str, req_start: str, req_end: str) -> pd.DataFrame:
     """Return cached data covering [req_start, req_end], downloading if needed."""
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -150,12 +180,19 @@ def _ensure_data(code: str, freq: str, req_start: str, req_end: str) -> pd.DataF
     # 请求区间末端若在未来, 只能覆盖到今天, 否则缓存永远判定为"不覆盖"而反复下载
     need_end_d = min(req_end_d, dt.date.today())
 
+    today = dt.date.today()
     need_download = True
     if cached is not None and not cached.empty:
         c_start = cached.index.min().date()
         c_end = cached.index.max().date()
-        if c_start <= req_start_d and c_end >= need_end_d:
+        # 缓存里有今天的 bar 也可能是盘中跑的残缺数据, 请求到今天时总要补一次
+        if c_start <= req_start_d and c_end >= need_end_d and need_end_d < today:
             need_download = False
+        elif c_start <= req_start_d:
+            # 前端已覆盖, 只缺尾部: 增量下载
+            fresh = _append_tail(code, freq, cached, c_end, need_end_d)
+            if fresh is not None:
+                return fresh
         else:
             print(f'[source] {code} ({freq})  缓存区间 [{c_start}, {c_end}] '
                   f'不覆盖请求区间 [{req_start_d}, {need_end_d}]，需重新下载')
