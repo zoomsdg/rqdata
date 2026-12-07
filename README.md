@@ -15,6 +15,7 @@
 | 比较一个板块内各品种谁强谁弱 | `strength.py` | [二、板块强弱](#二板块强弱) |
 | 检验强弱分对未来有没有预测力 | `ic.py` | [二、板块强弱](#二板块强弱) |
 | 定时跑强弱榜，把最强/最弱两个发邮件 | `strength_mail.py` | [二、板块强弱](#二板块强弱) |
+| 最近出现比前几天所有 K 线都大的 K 线时发邮件预警 | `strength.py --pillar` | [2.1 大K线预警](#大k线预警---pillar) |
 | 查看本地缓存的行情数据 | `peek.py` | [三、数据工具](#三数据工具) |
 | 批量下载行情、取主力合约、导出合约信息 | `*.ipynb` | [三、数据工具](#三数据工具) |
 
@@ -210,6 +211,26 @@ python strength.py rb hc i 20260801 20260902 --freq 30m --window 3d
   `VR` 低→均值回复占优，更适合做「多最强/空最弱」的反向配对。分钟级 `VR` 会被买卖价差
   跳动系统性压低，所以分钟线的判读阈值用 0.80/1.00，日线以上才用 0.95/1.05。
 
+#### 大K线预警 `--pillar`
+
+给了 `--pillar` 就进入预警模式，不需要 start_date：
+
+```powershell
+python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d --download 10m
+python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 1d --download 10m --no-mail
+```
+
+- 从米筐下载 `--download` 周期（10m）的主力 K 线，沿用 `spread_data/` 缓存（已有只补尾部），
+  本地按时钟对齐合并成 `--freq`（30m）。实测与米筐直接给的 30m 线逐根一致。
+- `--recent` 内的每根 K 线，实体 |收−开| 大于它之前 `--window`（3 个交易日，按各品种每日根数折算）
+  内**所有** K 线的实体，就发一封只有主题的邮件：`ru2705, 2026-12-07 14:30, 30m, 3d`
+  （实际主力合约，命中 bar 的开始时间）。`--vs opposite` 改为只需大于其中最大的**反向** K 线。
+- `--recent` 可写 `3h` / `90m`（按交易时长）、`1d`（一个交易日的根数）或纯数字（根数）。
+  定时运行时应覆盖两次运行之间的全部 K 线（含夜盘），用 `1d` 最省心。
+- 每个品种只发最早一根还没发过的；已发记录在 `strength_data/bigbar_sent.json`，`--resend` 忽略记录。
+  窗口重叠、没有新行情时都不会重复发。
+- 回看段跨了换月时改用实际主力合约；`--no-mail` 只打印不发信。
+
 
 ### 2.2 `ic.py` — 强弱分预测力检验
 
@@ -253,6 +274,16 @@ python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m 
 ```
 
 作为 Windows 计划任务运行：程序填 python.exe 的绝对路径，参数填 `strength_mail.py`，"起始于"填项目目录。命令里不写 end_date，每次都会取到最新截面。邮箱账号、授权码和收件人放在 `.env`，见 [四、口令配置](#四口令配置米筐-license--邮箱)。
+
+`COMMANDS` 里带 `--pillar` 的是大K线预警，由 strength.py 自己判断、有命中才发信。两类命令可以拆成两个计划任务：
+
+| 任务 | 时间（工作日） | 参数 | 说明 |
+| --- | --- | --- | --- |
+| `strength_mail` | 12:00、20:45 | `strength_mail.py` | 跑 `COMMANDS` 全部命令（强弱榜 + 预警） |
+| `strength_alert` | 08:30 | `strength_mail.py "<预警命令1>" "<预警命令2>"` | 只跑预警，提前查出夜盘大 K 线 |
+
+强弱榜不放在 08:30：板块里有无夜盘品种，截面会对齐到前一天 15:00，结果与前一晚 20:45 的完全相同。
+非交易日两个任务都会自动跳过。
 
 ---
 

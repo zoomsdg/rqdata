@@ -8,6 +8,17 @@
     python strength.py <品种或合约> [...] <start_date> [end_date] [--freq 30m] [--window 3d]
     python strength.py --sector <板块名> <start_date> [end_date] [...]
     python strength.py --list-sectors
+    python strength.py --pillar <板块名或品种> [...] --freq 30m --window 3d --recent 3h --download 10m
+
+大K线预警(--pillar):
+    python strength.py --pillar 化工 --freq 30m --window 3d --recent 3h --download 10m
+    python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 3h --download 10m
+    从米筐下载 10m 主力 K 线(沿用 spread_data/ 缓存, 已有只补尾部), 本地按时钟合并成 30m;
+    最近 3h(交易时长, 30m 即最近 6 根)里若有某根 30m 的实体 |收-开| 大于它之前 3 个交易日
+    全部 K 线的实体, 就发邮件, 主题形如  rb2703, 2026-12-07 10:30, 30m, 3d
+    (合约为该 bar 所属实际主力, 时间为命中的最早那根 bar 的开始时间)。每个品种只报最早的一根;
+    同一根 bar 只发一次(记录在 strength_data/bigbar_sent.json, --resend 忽略记录)。
+    --vs opposite 改为只需大于前 3 天里最大的**反向** K 线; --no-mail 只打印不发信。
 
 示例:
     $env:password = "新口令"
@@ -1140,6 +1151,238 @@ def save_text_report(log_text, argv, path):
     return path
 
 
+# ------------------------------------------------- 大K线预警(--pillar) ----
+
+BIGBAR_SENT = os.path.join(OUT_DIR, 'bigbar_sent.json')   # 已发过的预警, 防止定时任务重复发
+
+
+def _freq_minutes(freq):
+    f = normalize_freq(freq)
+    if not f.endswith('m'):
+        raise SystemExit('大K线预警只支持分钟周期, 收到 {}'.format(freq))
+    return int(f[:-1])
+
+
+def resample_bars(df, base, freq):
+    """把下载周期(如 10m)的 K 线合并成目标周期(如 30m)。
+
+    按时钟对齐分桶: 每根小 bar 的时间戳(米筐为 bar 结束时间)向上取整到目标周期, 同桶合并,
+    新 bar 的时间戳取桶内最后一根小 bar 的时间。休盘处自然断开(10:15 单独成一根, 13:30-14:00
+    成一根), 已实测与米筐直接给的 30m 线逐根完全一致(CU88/AL88/BU2611/BU2701, OHLCV+OI 误差 0)。
+    另加 bar_start 列 = 该 bar 的开始时间(第一根小 bar 的结束时间 - 下载周期)。
+    """
+    bm, fm = _freq_minutes(base), _freq_minutes(freq)
+    if fm % bm:
+        raise SystemExit('--freq {} 不是 --download {} 的整数倍, 无法合并'.format(freq, base))
+    ts = df.index.to_series()
+    key = df.index if fm == bm else df.index.ceil('{}min'.format(fm))
+    agg = {'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last'}
+    for c in ('volume', 'total_turnover'):
+        if c in df.columns:
+            agg[c] = 'sum'
+    for c in ('open_interest', 'dominant_id'):
+        if c in df.columns:
+            agg[c] = 'last'
+    g = df.groupby(key, sort=True)
+    out = g.agg(agg)
+    out.index = pd.DatetimeIndex(ts.groupby(key).last().to_numpy())
+    out['bar_start'] = pd.DatetimeIndex(ts.groupby(key).first().to_numpy()) - pd.Timedelta(minutes=bm)
+    if 'dominant_id' in df.columns:     # 桶内跨了换月(XX88 拼接点), 实体是两个合约拼的, 不可信
+        out['mixed'] = (df['dominant_id'].astype(str).groupby(key).nunique() > 1).to_numpy()
+    return out
+
+
+def _span_bars(spec, freq, bpd):
+    """'3h' / '90m' -> 按交易时长折算的 bar 数; '1d' -> 交易日 * 每日 bar 数; '6' -> 6 根。"""
+    s = str(spec).strip().lower()
+    if re.fullmatch(r'\d+', s):
+        return max(1, int(s))
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*(h|m|min|d)', s)
+    if not m:
+        raise SystemExit('无法识别的 --recent: {} (如 3h / 90m / 1d / 6)'.format(spec))
+    val, unit = float(m.group(1)), m.group(2)
+    if unit == 'd':
+        return max(1, int(round(val * bpd)))
+    minutes = val * 60 if unit == 'h' else val
+    return max(1, int(np.ceil(minutes / _freq_minutes(freq))))
+
+
+def _window_days(window, freq):
+    """窗口大约覆盖多少个交易日, 只用于决定取数起点(按无夜盘折算, 偏保守)。"""
+    s = str(window).strip().lower()
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*d', s)
+    if m:
+        return float(m.group(1))
+    return int(s) / max(1.0, 225.0 / _freq_minutes(freq))
+
+
+def _expand_pillar(tokens):
+    """--pillar 的每个词: 板块名(化工) -> 板块内全部品种; 其余当品种/合约原样用。"""
+    out, sectors = [], None
+    for tok in tokens:
+        t = str(tok).strip()
+        if not t:
+            continue
+        if not re.fullmatch(r'[A-Za-z]+\d*', t):
+            sectors = sectors if sectors is not None else load_sector_map()
+            if t not in sectors:
+                raise SystemExit('未知板块 {}; 可用: {}'.format(t, ' '.join(sorted(sectors))))
+            out += sectors[t]
+        else:
+            out.append(t)
+    return out
+
+
+def _load_merged(code, base, freq, start, end):
+    raw = _ensure_data(code, base, start, end)
+    if any(c not in raw.columns for c in ('open', 'high', 'low', 'close')):
+        raise ValueError('缺少 OHLC 字段')
+    df = _slice(raw, start, end).dropna(subset=['open', 'close'])
+    if df.empty:
+        raise ValueError('区间内无数据')
+    return resample_bars(df, base, freq)
+
+
+def find_big_bars(bars, n, recent, vs='all'):
+    """最近 recent 根里, 实体 |C-O| 大于它之前 n 根(不含自身)全部实体的 bar。
+
+    vs='all'      与前 n 根所有 K 线比
+    vs='opposite' 只与前 n 根里方向相反的 K 线比(阳线比最大阴线, 阴线比最大阳线)
+    返回命中的 bar 列表(时间先后), 每项为 dict。
+    """
+    body = (bars['close'] - bars['open']).astype(float)
+    mixed = bars['mixed'] if 'mixed' in bars.columns else pd.Series(False, index=bars.index)
+    hits = []
+    for i in range(max(n, len(bars) - recent), len(bars)):
+        b = body.iloc[i]
+        if not np.isfinite(b) or b == 0 or mixed.iloc[i]:
+            continue
+        look = body.iloc[i - n:i][~mixed.iloc[i - n:i].to_numpy()]
+        if vs == 'opposite':
+            look = look[np.sign(look) == -np.sign(b)]
+        ref = float(look.abs().max()) if not look.empty else 0.0
+        if abs(b) > ref:
+            hits.append({'i': i, 'time': bars.index[i], 'start': bars['bar_start'].iloc[i],
+                         'body': b, 'ref': ref})
+    return hits
+
+
+def _load_sent():
+    import json
+    try:
+        with open(BIGBAR_SENT, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_sent(sent):
+    import json
+    os.makedirs(OUT_DIR, exist_ok=True)
+    cutoff = (dt.datetime.now() - dt.timedelta(days=30)).strftime('%Y-%m-%d')
+    sent = {k: v for k, v in sent.items() if v >= cutoff}       # 只留最近 30 天
+    with open(BIGBAR_SENT, 'w', encoding='utf-8') as f:
+        json.dump(sent, f, ensure_ascii=False, indent=1)
+
+
+def run_bigbar(args):
+    """--pillar 模式: 下载 --download 周期主力 K 线(有缓存用缓存), 合并成 --freq,
+    最近 --recent 内出现实体大于前 --window 内所有 K 线实体的 bar 就发邮件。"""
+    base = normalize_freq(args.download or args.freq)
+    freq = normalize_freq(args.freq)
+    for f in (base, freq):
+        _freq_minutes(f)              # 只做校验: 两者都必须是分钟周期
+
+    symbols = _expand_pillar(args.pillar)
+    codes = resolve_codes(symbols, args.dominant)
+    if not codes:
+        raise SystemExit('--pillar 没有给出任何品种')
+    end = dt.date.today().strftime('%Y%m%d')
+    cal_days = int(np.ceil((_window_days(args.window, freq) + 2) * 1.6)) + 15   # 留足节假日
+    start = (dt.date.today() - dt.timedelta(days=cal_days)).strftime('%Y%m%d')
+    print('[plan] 大K线预警  标的 {} 个: {}'.format(len(codes), ' '.join(codes)))
+    print('[plan] 下载 {} -> 合并 {}  window={}  recent={}  比较={}  取数 {} -> {}'.format(
+        base, freq, args.window, args.recent, args.vs, start, end))
+
+    sent = {} if args.resend else _load_sent()
+    stamp = dt.datetime.now().strftime('%Y-%m-%d')
+
+    def _sent_key(name, start_ts):
+        return '|'.join([name.upper(), start_ts.isoformat(), freq, str(args.window), args.vs])
+
+    found, failed = [], []
+    for code in codes:
+        try:
+            bars = _load_merged(code, base, freq, start, end)
+            n = parse_window(args.window, bars)
+            recent = _span_bars(args.recent, freq, _bars_per_day(bars))
+            # 回看段跨了换月 -> 换成实际主力合约, 它自己的 K 线连续, 价位可比
+            if not args.no_adjust and is_continuous(code) and 'dominant_id' in bars.columns:
+                did = bars['dominant_id'].tail(n + recent).dropna().astype(str)
+                if did.nunique() > 1 and did.iloc[-1] != code:
+                    try:
+                        b2 = _load_merged(did.iloc[-1], base, freq, start, end)
+                        if len(b2) >= n + recent:
+                            print('[dominant] {} 回看段内换过主力 -> 改用 {}'.format(code, did.iloc[-1]))
+                            code, bars = did.iloc[-1], b2
+                            n = parse_window(args.window, bars)
+                            recent = _span_bars(args.recent, freq, _bars_per_day(bars))
+                    except Exception as e:
+                        print('[warn] {} 取数失败({}), 仍用 {}(跨换月的 bar 不参与比较)'.format(
+                            did.iloc[-1], e, code))
+        except (Exception, SystemExit) as e:
+            print('[skip] {} {}'.format(code, e))
+            failed.append(code)
+            continue
+        if len(bars) < n + 1:
+            print('[skip] {} 样本不足: {} 根 < {}'.format(code, len(bars), n + 1))
+            failed.append(code)
+            continue
+        hits = find_big_bars(bars, n, recent, args.vs)
+        last = bars.index[-1]
+        if not hits:
+            print('[ok]   {:<8} 无  ({} 根窗口, 最近 {} 根, 最新 {})'.format(code, n, recent, last))
+            continue
+        # 取最早一根**还没发过**的: --recent 与上次运行有重叠时, 已发过的旧 bar 不能挡住新 bar
+        new = []
+        for h in hits:
+            name = code
+            if 'dominant_id' in bars.columns and pd.notna(bars['dominant_id'].iloc[h['i']]):
+                name = str(bars['dominant_id'].iloc[h['i']])
+            h['name'], h['key'] = name, _sent_key(name, h['start'])
+            if h['key'] not in sent:
+                new.append(h)
+        h = new[0] if new else hits[-1]
+        print('[HIT]  {:<8} {} 起 {} 实体 {:+g} > 前 {} 根{}最大 {:g}  (最近 {} 根内命中 {} 根{})'.format(
+            h['name'], h['start'].strftime('%Y-%m-%d %H:%M'), '阳' if h['body'] > 0 else '阴',
+            h['body'], n, '反向' if args.vs == 'opposite' else '', h['ref'], recent, len(hits),
+            '' if new else ', 均已发过'))
+        if new:
+            found.append(h)
+
+    if failed and len(failed) == len(codes):
+        raise SystemExit('没有任何标的取到数据')
+    if not found:
+        print('[result] 无新预警')
+        return 0
+
+    send_email = None
+    if not args.no_mail:
+        from strength_mail import send_email
+    for h in found:
+        name, key = h['name'], h['key']
+        subject = '{}, {}, {}, {}'.format(
+            name.lower(), h['start'].strftime('%Y-%m-%d %H:%M'), freq, args.window)
+        if send_email is None:
+            print('[mail] (--no-mail) {}'.format(subject))
+            continue
+        if send_email(subject, ''):          # 与强弱榜邮件一致: 只用主题, 正文留空
+            sent[key] = stamp
+    if send_email is not None:
+        _save_sent(sent)
+    return 0
+
+
 # ------------------------------------------------------------------ CLI ----
 
 def build_parser():
@@ -1175,6 +1418,18 @@ def build_parser():
     p.add_argument('--no-adjust', action='store_true',
                    help='不做换月回补(默认会比例回补价格跳空并排除持仓量台阶)')
     p.add_argument('--no-chart', action='store_true', help='只出表不画图')
+    g = p.add_argument_group('大K线预警(给了 --pillar 就进入此模式, 不需要 start_date)')
+    g.add_argument('--pillar', nargs='+', default=None,
+                   help='板块名(化工)或品种列表(ru cu al), 可混写')
+    g.add_argument('--download', '--dowload', dest='download', default=None,
+                   help='从米筐下载的周期, 如 10m, 本地合并成 --freq(默认与 --freq 相同)')
+    g.add_argument('--recent', default='3h',
+                   help='只看最近这段时间里新出现的 K 线: 3h / 90m(按交易时长) / 1d / 6(根), 默认 3h')
+    g.add_argument('--vs', choices=['all', 'opposite'], default='all',
+                   help='all = 实体大于前 window 内所有 K 线实体(默认); '
+                        'opposite = 只需大于其中最大的反向 K 线实体')
+    g.add_argument('--no-mail', action='store_true', help='只打印预警, 不发邮件')
+    g.add_argument('--resend', action='store_true', help='忽略已发记录, 命中就发')
     return p
 
 
@@ -1200,6 +1455,9 @@ def _run(args, argv, tee):
               '\n    快照较旧时某些板块(如股指)会整个消失, 直接把品种写在命令行即可: '
               'python strength.py IF IH IC IM <start> <end>')
         return 0
+
+    if args.pillar:
+        return run_bigbar(args)
 
     rest = list(args.args)
     dates = [t for t in rest if re.fullmatch(r'\d{8}', t)]

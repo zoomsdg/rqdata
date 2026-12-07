@@ -12,6 +12,9 @@
 邮件只有主题, 正文为空(明细见 strength_data/ 下的 csv/txt 报告), 主题形如:
     PL,PP;SP,UR. 2026-12-04 14:30 有色 20260901 f 30m w 3d
 其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱)。
+COMMANDS 里带 --pillar 的是大K线预警: 由 strength.py 自己判断、有命中才发信(主题如
+    ru2705, 2026-12-07 14:30, 30m, 3d), 同一根 bar 只发一次(strength_data/bigbar_sent.json),
+所以计划任务可以开得比 --recent 更密(如每 30 分钟), 不会重复发。
 非交易日(周末/节假日, 按米筐交易日历)直接退出不发邮件, 强制运行加 --force。
 截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧 截面MM-DD HH:MM]。
 
@@ -39,8 +42,14 @@ from envconf import require  # 读取 .env 里的口令
 # ============================ 配置区(按需修改) ============================
 
 COMMANDS = [
-    'python strength.py --sector 有色 20260901 --freq 30m --window 3d',
+    'python strength.py --sector 化工 20260901 --freq 10m --window 3d',
+    'python strength.py --sector 有色 20260901 --freq 10m --window 3d',
+    'python strength.py --sector 焦煤钢矿 20261007 --freq 10m --window 3d',
     # 'python strength.py --sector 农产品 20260901 --freq 30m --window 3d --session day',
+    # 大K线预警: 由 strength.py 自己发信(有命中才发, 同一根 bar 只发一次)
+    'python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d --download 10m',
+    'python strength.py --pillar 焦煤钢矿 --freq 30m --window 3d --recent 1d --download 10m',
+    #'python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 1d --download 10m',
 ]
 
 # 跑 strength.py 用的解释器; None = 与运行本脚本的同一个 python
@@ -143,8 +152,8 @@ def display_names(codes):
     return short if len(set(short)) == len(short) else list(codes)
 
 
-def run_strength(argv):
-    """跑 strength.py, 返回按强弱分排好序的报告 DataFrame。"""
+def _call_strength(argv):
+    """跑 strength.py, 失败抛异常, 成功返回 (stdout, 全部输出)。"""
     env = dict(os.environ, PYTHONIOENCODING='utf-8', MPLBACKEND='Agg')  # Agg: plt.show 不阻塞
     cmd = [PYTHON or sys.executable, STRENGTH_PY] + argv
     proc = subprocess.run(cmd, cwd=PROJECT_DIR, env=env, capture_output=True,
@@ -152,7 +161,25 @@ def run_strength(argv):
     out = (proc.stdout or '') + (proc.stderr or '')
     if proc.returncode != 0:
         raise RuntimeError('strength.py 退出码 {}\n{}'.format(proc.returncode, out[-3000:]))
-    m = re.search(r'^\[data\]\s+已保存\s+(.+\.csv)\s*$', proc.stdout, re.M)
+    return proc.stdout or '', out
+
+
+def run_bigbar(cmd, argv):
+    """--pillar 大K线预警: strength.py 自己判断并发信(发信记录也写进本日志), 这里只记结果。"""
+    log('开始: {}'.format(cmd))
+    stdout, _ = _call_strength(argv)
+    lines = [ln for ln in stdout.splitlines()
+             if ln.startswith(('[HIT]', '[mail]', '[result]', '[dominant]'))]
+    for ln in lines:
+        log('  ' + ln)
+    # 发信本身由 strength.py 里的 send_email 记进日志; 失败时它只记不抛, 这里从输出识别
+    return '邮件发送失败' not in stdout
+
+
+def run_strength(argv):
+    """跑 strength.py, 返回按强弱分排好序的报告 DataFrame。"""
+    stdout, out = _call_strength(argv)
+    m = re.search(r'^\[data\]\s+已保存\s+(.+\.csv)\s*$', stdout, re.M)
     if not m:
         raise RuntimeError('输出中找不到结果 CSV 路径\n{}'.format(out[-3000:]))
     csv_path = m.group(1).strip()
@@ -162,6 +189,8 @@ def run_strength(argv):
 
 def process(cmd):
     argv = parse_command(cmd)
+    if '--pillar' in argv:
+        return run_bigbar(cmd, argv)
     desc = short_desc(argv)
     log('开始: {}'.format(cmd))
     rep = run_strength(argv)
