@@ -275,12 +275,15 @@ python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m 
 
 作为 Windows 计划任务运行：程序填 python.exe 的绝对路径，参数填 `strength_mail.py`，"起始于"填项目目录。命令里不写 end_date，每次都会取到最新截面。邮箱账号、授权码和收件人放在 `.env`，见 [四、口令配置](#四口令配置米筐-license--邮箱)。
 
-`COMMANDS` 里带 `--pillar` 的是大K线预警，由 strength.py 自己判断、有命中才发信。两类命令可以拆成两个计划任务：
+大K线预警（`--pillar`）由 strength.py 自己判断、有命中才发信。强弱榜与预警拆成两个计划任务：
 
 | 任务 | 时间（工作日） | 参数 | 说明 |
 | --- | --- | --- | --- |
-| `strength_mail` | 12:00、20:45 | `strength_mail.py` | 跑 `COMMANDS` 全部命令（强弱榜 + 预警） |
-| `strength_alert` | 08:30 | `strength_mail.py "<预警命令1>" "<预警命令2>"` | 只跑预警，提前查出夜盘大 K 线 |
+| `strength_mail` | 12:00、20:45 | `strength_mail.py` | 跑 `COMMANDS` 里的强弱榜命令 |
+| `strength_alert` | 08:30、12:00、20:45 | `strength_mail.py "<预警命令1>" "<预警命令2>"` | 只跑预警，08:30 提前查出夜盘大 K 线 |
+
+预警命令只写在 `strength_alert` 的参数里，不要同时放进 `COMMANDS`：两个任务同一时刻运行时，
+都会读到"还没发过"，同一根 K 线会各发一封。
 
 强弱榜不放在 08:30：板块里有无夜盘品种，截面会对齐到前一天 15:00，结果与前一晚 20:45 的完全相同。
 非交易日两个任务都会自动跳过。
