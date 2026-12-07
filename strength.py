@@ -15,7 +15,7 @@
     python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 3h --download 10m
     从米筐下载 10m 主力 K 线(沿用 spread_data/ 缓存, 已有只补尾部), 本地按时钟合并成 30m;
     最近 3h(交易时长, 30m 即最近 6 根)里若有某根 30m 的实体 |收-开| 大于它之前 3 个交易日
-    全部 K 线的实体, 就发邮件, 主题形如  rb2703, 2026-12-07 10:30, 30m, 3d
+    全部 K 线的实体, 就发邮件, 主题形如  [大K线] rb2703, 2026-12-07 10:30, 30m, 3d 化工
     (合约为该 bar 所属实际主力, 时间为命中的最早那根 bar 的开始时间)。每个品种只报最早的一根;
     同一根 bar 只发一次(记录在 strength_data/bigbar_sent.json, --resend 忽略记录)。
     --vs opposite 改为只需大于前 3 天里最大的**反向** K 线; --no-mail 只打印不发信。
@@ -1294,6 +1294,7 @@ def run_bigbar(args):
         _freq_minutes(f)              # 只做校验: 两者都必须是分钟周期
 
     symbols = _expand_pillar(args.pillar)
+    group = '-'.join(str(t).upper() for t in args.pillar[:6])     # 化工 / RU-CU-AL-ZN-NI
     codes = resolve_codes(symbols, args.dominant)
     if not codes:
         raise SystemExit('--pillar 没有给出任何品种')
@@ -1371,8 +1372,9 @@ def run_bigbar(args):
         from strength_mail import send_email
     for h in found:
         name, key = h['name'], h['key']
-        subject = '{}, {}, {}, {}'.format(
-            name.lower(), h['start'].strftime('%Y-%m-%d %H:%M'), freq, args.window)
+        # 前缀 [大K线] + 末尾标的组, 与强弱榜邮件("SA,NR;SP,UR. ... 化工 ...")区分开
+        subject = '[大K线] {}, {}, {}, {} {}'.format(
+            name.lower(), h['start'].strftime('%Y-%m-%d %H:%M'), freq, args.window, group)
         if send_email is None:
             print('[mail] (--no-mail) {}'.format(subject))
             continue
