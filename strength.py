@@ -14,11 +14,11 @@
     python strength.py --pillar 化工 --freq 30m --window 3d --recent 3h --download 10m
     python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 3h --download 10m
     从米筐下载 10m 主力 K 线(沿用 spread_data/ 缓存, 已有只补尾部), 本地按时钟合并成 30m;
-    最近 3h(交易时长, 30m 即最近 6 根)里若有某根 30m 的实体 |收-开| 大于它之前 3 个交易日
-    全部 K 线的实体, 就发邮件, 主题形如  [大K线] rb2703, 2026-12-07 10:30, 30m, 3d 化工
-    (合约为该 bar 所属实际主力, 时间为命中的最早那根 bar 的开始时间)。每个品种只报最早的一根;
+    最近 3h(交易时长, 30m 即最近 6 根)里若有某根 30m 的涨跌 |收-前收| 大于它之前 3 个交易日
+    全部 K 线的涨跌, 就发邮件, 主题形如  [大K线] rb2703, 12-07 11:00, 30m, 3d 化工
+    (合约为该 bar 所属实际主力, 时间为命中的最早那根 bar 的结束时间)。每个品种只报最早的一根;
     同一根 bar 只发一次(记录在 strength_data/bigbar_sent.json, --resend 忽略记录)。
-    --vs opposite 改为只需大于前 3 天里最大的**反向** K 线; --no-mail 只打印不发信。
+    --vs opposite 改为只需大于前 3 天里最大的**反向**涨跌; --no-mail 只打印不发信。
 
 示例:
     $env:password = "新口令"
@@ -118,7 +118,7 @@ D 订单流    bvc           BVC 主动买卖失衡 2*Phi(r/sigma)-1 的成交�
             vwap_dev      (C-VWAP)/ATR ;  above_vwap 收在 VWAP 上方的 bar 占比
 E 持仓量    oir           |dOI|/V 开平强度, ->1 新资金建仓 ->0 老仓换手
             oi_signed     sum(sign(dC)*dOI)/sum(V) 带方向的净开仓强度, [-1,1]
-            quadrant      价涨仓增/价跌仓增 四象限得分, [-1,1]
+            quadrant      价涨仓增/价跌仓增 四象限得分(涨跌按 C-前C), [-1,1]
             oi_turn       OI/V 持仓周转(平均持仓时长代理)
             push_eff      每 1% 净增仓推动的 ATR 数(诊断用, 不进合成分)
 F 流动性    vol_z         成交量相对同一 minute-of-day 历史中位数的 log 比(已去日内季节性)
@@ -473,9 +473,11 @@ def compute_features(df, n=60, vol_lookback=20, rollover=None):
 
     # V = 双开 + 双平 + 换手 ;  dOI = 双开 - 双平  =>  |dOI|/V 即新开仓占比的下界
     out['oir'] = _safe_div(d_oi.abs(), v).clip(0, 1).rolling(n, min_periods=mp).mean()
-    out['oi_signed'] = _safe_div((np.sign(c - o) * d_oi).rolling(n, min_periods=mp).sum(), vsum_ok)
+    # 价格方向用相对上一根的涨跌 C - preC(与 dOI 同口径, 都是相对上一根), 不用 C - O
+    dc_sign = np.sign(c.diff())
+    out['oi_signed'] = _safe_div((dc_sign * d_oi).rolling(n, min_periods=mp).sum(), vsum_ok)
     # 四象限: 价涨仓增 +1 / 价跌仓增 -1 / 价涨仓减 +0.3(空头回补) / 价跌仓减 -0.3(多头离场)
-    quad = pd.Series(np.sign(c - o) * np.where(d_oi > 0, 1.0, 0.3), index=df.index).where(ok)
+    quad = pd.Series(dc_sign * np.where(d_oi > 0, 1.0, 0.3), index=df.index).where(ok)
     out['quadrant'] = _safe_div((quad * v_ok).rolling(n, min_periods=mp).sum(), vsum_ok)
     out['oi_turn'] = _safe_div(oi, v).rolling(n, min_periods=mp).mean()
     # 每 1% 净增仓推动几个 ATR; 分母易接近 0, 仅作诊断, 不进合成分
@@ -1244,14 +1246,17 @@ def _load_merged(code, base, freq, start, end):
 
 
 def find_big_bars(bars, n, recent, vs='all'):
-    """最近 recent 根里, 实体 |C-O| 大于它之前 n 根(不含自身)全部实体的 bar。
+    """最近 recent 根里, 涨跌 |C - 前一根C| 大于它之前 n 根(不含自身)全部涨跌的 bar。
 
     vs='all'      与前 n 根所有 K 线比
-    vs='opposite' 只与前 n 根里方向相反的 K 线比(阳线比最大阴线, 阴线比最大阳线)
+    vs='opposite' 只与前 n 根里方向相反的 K 线比(上涨比最大下跌, 下跌比最大上涨)
     返回命中的 bar 列表(时间先后), 每项为 dict。
     """
-    body = (bars['close'] - bars['open']).astype(float)
+    body = bars['close'].astype(float).diff()          # 相对上一根 K 线的变化 C - preC
     mixed = bars['mixed'] if 'mixed' in bars.columns else pd.Series(False, index=bars.index)
+    if 'dominant_id' in bars.columns:   # 与上一根不是同一合约(XX88 换月拼接点), 前收不可比
+        did = bars['dominant_id'].astype(str)
+        mixed = mixed.astype(bool) | (did != did.shift()).to_numpy()
     hits = []
     for i in range(max(n, len(bars) - recent), len(bars)):
         b = body.iloc[i]
@@ -1287,7 +1292,7 @@ def _save_sent(sent):
 
 def run_bigbar(args):
     """--pillar 模式: 下载 --download 周期主力 K 线(有缓存用缓存), 合并成 --freq,
-    最近 --recent 内出现实体大于前 --window 内所有 K 线实体的 bar 就发邮件。"""
+    最近 --recent 内出现涨跌(C-前C)大于前 --window 内所有 K 线涨跌的 bar 就发邮件。"""
     base = normalize_freq(args.download or args.freq)
     freq = normalize_freq(args.freq)
     for f in (base, freq):
@@ -1354,8 +1359,8 @@ def run_bigbar(args):
             if h['key'] not in sent:
                 new.append(h)
         h = new[0] if new else hits[-1]
-        print('[HIT]  {:<8} {} 起 {} 实体 {:+g} > 前 {} 根{}最大 {:g}  (最近 {} 根内命中 {} 根{})'.format(
-            h['name'], h['start'].strftime('%Y-%m-%d %H:%M'), '阳' if h['body'] > 0 else '阴',
+        print('[HIT]  {:<8} {} 止 {} 涨跌 {:+g} > 前 {} 根{}最大 {:g}  (最近 {} 根内命中 {} 根{})'.format(
+            h['name'], h['time'].strftime('%m-%d %H:%M'), '涨' if h['body'] > 0 else '跌',
             h['body'], n, '反向' if args.vs == 'opposite' else '', h['ref'], recent, len(hits),
             '' if new else ', 均已发过'))
         if new:
@@ -1374,7 +1379,7 @@ def run_bigbar(args):
         name, key = h['name'], h['key']
         # 前缀 [大K线] + 末尾标的组, 与强弱榜邮件("SA,NR;SP,UR. ... 化工 ...")区分开
         subject = '[大K线] {}, {}, {}, {} {}'.format(
-            name.lower(), h['start'].strftime('%Y-%m-%d %H:%M'), freq, args.window, group)
+            name.lower(), h['time'].strftime('%m-%d %H:%M'), freq, args.window, group)
         if send_email is None:
             print('[mail] (--no-mail) {}'.format(subject))
             continue
@@ -1428,8 +1433,8 @@ def build_parser():
     g.add_argument('--recent', default='3h',
                    help='只看最近这段时间里新出现的 K 线: 3h / 90m(按交易时长) / 1d / 6(根), 默认 3h')
     g.add_argument('--vs', choices=['all', 'opposite'], default='all',
-                   help='all = 实体大于前 window 内所有 K 线实体(默认); '
-                        'opposite = 只需大于其中最大的反向 K 线实体')
+                   help='all = 涨跌(C-前C)大于前 window 内所有 K 线的涨跌(默认); '
+                        'opposite = 只需大于其中最大的反向涨跌')
     g.add_argument('--no-mail', action='store_true', help='只打印预警, 不发邮件')
     g.add_argument('--resend', action='store_true', help='忽略已发记录, 命中就发')
     return p

@@ -10,13 +10,14 @@
     python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m --window 3d"
 
 邮件只有主题, 正文为空(明细见 strength_data/ 下的 csv/txt 报告), 主题形如:
-    PL,PP;SP,UR. 2026-12-04 14:30 有色 20260901 f 30m w 3d
-其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱)。
+    PL,PP;SP,UR. 12-04 15:00 有色 20260901 f 30m w 3d
+其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱);
+时间是截面那根 K 线的结束时间(日线只有日期), 不是发信时间。
 COMMANDS 里带 --pillar 的是大K线预警: 由 strength.py 自己判断、有命中才发信(主题如
-    [大K线] ru2705, 2026-12-07 14:30, 30m, 3d 化工), 同一根 bar 只发一次(strength_data/bigbar_sent.json),
+    [大K线] ru2705, 12-07 15:00, 30m, 3d 化工), 同一根 bar 只发一次(strength_data/bigbar_sent.json),
 所以计划任务可以开得比 --recent 更密(如每 30 分钟), 不会重复发。
 非交易日(周末/节假日, 按米筐交易日历)直接退出不发邮件, 强制运行加 --force。
-截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧 截面MM-DD HH:MM]。
+截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧]。
 
 不写 end_date 时 strength.py 默认截止到今天, 定时任务里推荐这样写, 每次都是最新截面。
 米筐 license 与邮箱账号/授权码都放在项目根目录 .env(不提交, 模板见 .env.example),
@@ -45,6 +46,7 @@ COMMANDS = [
     'python strength.py --sector 化工 20260901 --freq 10m --window 3d',
     'python strength.py --sector 有色 20260901 --freq 10m --window 3d',
     'python strength.py --sector 焦煤钢矿 20261007 --freq 10m --window 3d',
+    'python strength.py --sector 能源 20261007 --freq 10m --window 3d',
     # 'python strength.py --sector 农产品 20260901 --freq 30m --window 3d --session day',
     # 大K线预警(--pillar)由单独的计划任务 strength_alert 跑(命令写在该任务的参数里),
     # 不放在这里: 两个任务同时刻运行时会各发一封同样的预警。
@@ -199,12 +201,15 @@ def process(cmd):
     n = min(TOP_N, len(rep) // 2) or 1
     names = display_names(list(rep.index))
     strong, weak = names[:n], names[-n:]
-    stamp = dt.datetime.now().strftime('%Y-%m-%d %H:%M')
-    line = '{};{}. {} {}'.format(','.join(strong), ','.join(weak), stamp, desc)
     asof = pd.to_datetime(rep['asof'], errors='coerce').max() if 'asof' in rep else pd.NaT
+    if pd.isna(asof):
+        stamp = dt.datetime.now().strftime('%m-%d %H:%M')
+    else:       # 米筐分钟 K 线时间戳即 bar 结束时间; 日线时间为 00:00, 只写日期
+        stamp = asof.strftime('%m-%d' if asof == asof.normalize() else '%m-%d %H:%M')
+    line = '{};{}. {} {}'.format(','.join(strong), ','.join(weak), stamp, desc)
     if pd.notna(asof) and STALE_BEFORE and asof.date() < STALE_BEFORE:
         # 米筐登录失败时 strength.py 会退回旧缓存, 这里提醒结果不是最新
-        line = '[数据过旧 截面{}] '.format(asof.strftime('%m-%d %H:%M')) + line
+        line = '[数据过旧] ' + line
 
     log('结果: {}'.format(line))
     return send_email(line, '')         # 只用主题, 正文留空
