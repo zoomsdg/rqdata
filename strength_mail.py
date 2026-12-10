@@ -56,7 +56,7 @@ COMMANDS = [
 
 # 跑 strength.py 用的解释器; None = 与运行本脚本的同一个 python
 PYTHON = None
-TIMEOUT_SEC = 30 * 60          # 单条命令超时
+TIMEOUT_SEC = 5 * 60          # 单条命令超时
 TOP_N = 2                      # 最强/最弱各取几个
 MAIL_ON_ERROR = True           # 命令失败时也发一封失败通知
 
