@@ -16,6 +16,7 @@
 | 检验强弱分对未来有没有预测力 | `ic.py` | [二、板块强弱](#二板块强弱) |
 | 定时跑强弱榜，把最强/最弱两个发邮件 | `strength_mail.py` | [二、板块强弱](#二板块强弱) |
 | 最近出现比前几天所有 K 线都大的 K 线时发邮件预警 | `strength.py --pillar` | [2.1 大K线预警](#大k线预警---pillar) |
+| 按均线、MACD、DIFF 或 KDJ 条件发邮件 | `kline_mail.py` | [K 线条件提醒](#k-线条件提醒) |
 | 查看本地缓存的行情数据 | `peek.py` | [三、数据工具](#三数据工具) |
 | 批量下载行情、取主力合约、导出合约信息 | `*.ipynb` | [三、数据工具](#三数据工具) |
 
@@ -24,6 +25,7 @@
 ```
                     ┌── co_spread.py   组合价差
 spread.py ◄─────────┼── cmp.py         连续跨期价差
+                    ├── kline_mail.py  K 线条件提醒（调用 strength_mail.py 发信）
 (下载 + 缓存 +      ├── peek.py        查看缓存
  绘图 + 口令)       └── strength.py ◄── ic.py   板块强弱 / 预测力检验
                           ▲
@@ -40,6 +42,7 @@ spread.py ◄─────────┼── cmp.py         连续跨期价
 | `charts/` | 各脚本输出的图表 PNG，文件名前缀标明来源（见下） | 按需 |
 | `cmp_data/` | `cmp.py` 输出的价差明细 CSV | 已有的保留 |
 | `strength_data/` | `strength.py` 输出的横截面明细 CSV | 否（结果文件） |
+| `kline_sent.json`、`kline_mail.log` | K 线提醒的发送记录和日志 | 否（本地运行文件） |
 | `all_infor.csv` | 全市场期货合约信息快照，`strength.py` 用它取板块与品种 | **是（输入文件）** |
 | `10min/` | notebook 下载的分钟线 CSV，供 `process.py` 使用 | 是 |
 
@@ -304,6 +307,41 @@ python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m 
 
 强弱榜不放在 08:30：板块里有无夜盘品种，截面会对齐到前一天 15:00，结果与前一晚 20:45 的完全相同。
 非交易日两个任务都会自动跳过。
+
+---
+
+## K 线条件提醒
+
+在本项目目录运行 `kline_mail.py`。默认检查一次，显示各条规则的命中情况，预览尚未发送的提醒。只有加上 `--send` 才会发邮件。
+
+```powershell
+python kline_mail.py
+python kline_mail.py --offline                 # 只读本地行情和交易日历
+python kline_mail.py --rule "period=1h ma10<ma20N diff<0 macd<0"
+python kline_mail.py --send                    # 检查一次，命中时发送
+python kline_mail.py --loop 60 --send          # 每 60 秒检查一次
+```
+
+### 设置品种和规则
+
+在脚本顶部修改 `SYMBOLS` 和 `RULES`。品种可用主力连续代码（如 `EB88`）或指定合约（如 `MA2703`）。`RULES` 中每条规则后面跟一条附言，无附言填 `""`。命令行可重复指定 `--rule`，本次运行只检查指定的规则。
+
+周期支持 30 分钟的整数倍（小于一天，如 `30m`、`1h`、`2h`）、日线 `1d` 和周线 `1w`。各条规则独立检查，同一条里的条件必须全部满足。`N` 不区分大小写，位置决定它作用于哪个条件。
+
+| 示例 | 触发时机 |
+| --- | --- |
+| `period=30m ma5>ma20 macd>0` | 每根收盘时同时满足两个条件的 30 分钟 K 线都可触发 |
+| `period=30m ma5>ma20N macd>0` | MA5 刚上穿 MA20，且当前 MACD 柱为正 |
+| `period=30mN ma5>ma20 macd>0` | 上一根未同时满足两个条件，当前首次同时满足 |
+
+均线之间、KDJ 的 K/D/J 之间可用 `>` 或 `<` 比较。`diff` 是快慢 EMA 之差，`macd` 是柱值，两者均与 0 比较。
+
+### 行情、发信和迁移
+
+- 脚本使用本项目的 `spread.py`、`strength_mail.py` 和 `.env`，无需保留 `rcdata_str` 目录。所有周期由 `spread_data/<合约>_30m.pickle` 聚合，交易日历为 `spread_data/trading_dates.csv`。缺少最新应收盘的行情时跳过该合约，避免用旧信号发信。
+- 发信前按[四、口令配置](#四口令配置米筐-license--邮箱)设置 `SMTP_USER` 和 `SMTP_TOKEN`。先核对脚本中的 `KLINE_MAIL_TO`，多个地址用英文逗号分隔，留空才使用 `.env` 中的 `MAIL_TO`。
+- 发送成功后，脚本在项目根目录的 `kline_sent.json` 记录已提醒的合约、周期、条件和 K 线时间。预览不会更新记录。
+- 从旧项目迁移 Windows 计划任务时，将“起始于”改为本项目目录，参数可填 `kline_mail.py --send`。若参数中有旧脚本的绝对路径，也要一并更新。避免新旧任务同时运行导致重复发信。
 
 ---
 
