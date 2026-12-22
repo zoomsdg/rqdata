@@ -1242,33 +1242,58 @@ def _load_merged(code, base, freq, start, end):
     df = _slice(raw, start, end).dropna(subset=['open', 'close'])
     if df.empty:
         raise ValueError('区间内无数据')
-    return resample_bars(df, base, freq)
+    bars = resample_bars(df, base, freq)
+    # 当前时钟桶还未结束时，最后一根合并线的最高价仍可能变化。
+    if bars.index[-1].ceil(f'{_freq_minutes(freq)}min') > pd.Timestamp.now():
+        bars = bars.iloc[:-1]
+    return bars
 
 
-def find_big_bars(bars, n, recent, vs='all'):
-    """最近 recent 根里, 涨跌 |C - 前一根C| 大于它之前 n 根(不含自身)全部涨跌的 bar。
+def find_big_bars(bars, n, recent, vs='all', *, pair=False, mid=0):
+    """在最近 recent 根内完成确认的大K线。mid 指信号之后最高价不得超过中点的根数。
 
+    pair=True 时查窗口内两次同向大K线，仅对第二次做可选的中点确认。
     vs='all'      与前 n 根所有 K 线比
     vs='opposite' 只与前 n 根里方向相反的 K 线比(上涨比最大下跌, 下跌比最大上涨)
     返回命中的 bar 列表(时间先后), 每项为 dict。
     """
-    body = bars['close'].astype(float).diff()          # 相对上一根 K 线的变化 C - preC
+    close = bars['close'].astype(float)
+    body = close.diff()
     mixed = bars['mixed'] if 'mixed' in bars.columns else pd.Series(False, index=bars.index)
     if 'dominant_id' in bars.columns:   # 与上一根不是同一合约(XX88 换月拼接点), 前收不可比
         did = bars['dominant_id'].astype(str)
         mixed = mixed.astype(bool) | (did != did.shift()).to_numpy()
     hits = []
-    for i in range(max(n, len(bars) - recent), len(bars)):
+    # recent 按确认时点计算，mid=0 时信号本身即为确认线。
+    end = len(bars) - mid
+    start = max(n + 1, end - recent - n) if pair else max(n, end - recent)
+    previous = {}
+    for i in range(start, end):
         b = body.iloc[i]
-        if not np.isfinite(b) or b == 0 or mixed.iloc[i]:
+        if mixed.iloc[i]:
+            previous.clear()
+            continue
+        if not np.isfinite(b) or b == 0:
             continue
         look = body.iloc[i - n:i][~mixed.iloc[i - n:i].to_numpy()]
         if vs == 'opposite':
             look = look[np.sign(look) == -np.sign(b)]
         ref = float(look.abs().max()) if not look.empty else 0.0
         if abs(b) > ref:
-            hits.append({'i': i, 'time': bars.index[i], 'start': bars['bar_start'].iloc[i],
-                         'body': b, 'ref': ref})
+            hit = dict(i=i, time=bars.index[i], start=bars['bar_start'].iloc[i], body=b, ref=ref)
+            if pair:
+                first = previous.get(b > 0)
+                previous[b > 0] = (i, bars.index[i], b)
+                if i < end - recent or first is None or i - first[0] > n:
+                    continue
+                hit.update(first_time=first[1], first_body=first[2])
+            if mid:
+                follow = slice(i + 1, i + 1 + mid)
+                highs = bars['high'].iloc[follow]
+                midpoint = (close.iloc[i - 1] + close.iloc[i]) / 2
+                if mixed.iloc[follow].any() or highs.isna().any() or not (highs <= midpoint).all():
+                    continue
+            hits.append(hit)
     return hits
 
 
@@ -1292,29 +1317,41 @@ def _save_sent(sent):
 
 def run_bigbar(args):
     """--pillar 模式: 下载 --download 周期主力 K 线(有缓存用缓存), 合并成 --freq,
-    最近 --recent 内出现涨跌(C-前C)大于前 --window 内所有 K 线涨跌的 bar 就发邮件。"""
+    可选 --mid N 对信号做中点确认。"""
     base = normalize_freq(args.download or args.freq)
     freq = normalize_freq(args.freq)
     for f in (base, freq):
         _freq_minutes(f)              # 只做校验: 两者都必须是分钟周期
 
-    symbols = _expand_pillar(args.pillar)
-    group = '-'.join(str(t).upper() for t in args.pillar[:6])     # 化工 / RU-CU-AL-ZN-NI
+    pair = bool(args.pillar2)
+    tokens = args.pillar2 or args.pillar
+    vs = args.vs or ('opposite' if pair else 'all')
+    symbols = _expand_pillar(tokens)
+    group = '-'.join(str(t).upper() for t in tokens[:6])
     codes = resolve_codes(symbols, args.dominant)
     if not codes:
         raise SystemExit('--pillar 没有给出任何品种')
     end = dt.date.today().strftime('%Y%m%d')
-    cal_days = int(np.ceil((_window_days(args.window, freq) + 2) * 1.6)) + 15   # 留足节假日
+    days = _window_days(args.window, freq)
+    if pair:
+        bpd = max(1, 225 // _freq_minutes(freq))
+        days = 2 * days + _span_bars(args.recent, freq, bpd) / bpd
+    days += _window_days(args.mid, freq)
+    cal_days = int(np.ceil((days + 2) * 1.6)) + 15
+    print('[plan] 中点确认: {} 根'.format(args.mid))
     start = (dt.date.today() - dt.timedelta(days=cal_days)).strftime('%Y%m%d')
     print('[plan] 大K线预警  标的 {} 个: {}'.format(len(codes), ' '.join(codes)))
     print('[plan] 下载 {} -> 合并 {}  window={}  recent={}  比较={}  取数 {} -> {}'.format(
-        base, freq, args.window, args.recent, args.vs, start, end))
+        base, freq, args.window, args.recent, vs, start, end))
 
     sent = {} if args.resend else _load_sent()
     stamp = dt.datetime.now().strftime('%Y-%m-%d')
 
     def _sent_key(name, start_ts):
-        return '|'.join([name.upper(), start_ts.isoformat(), freq, str(args.window), args.vs])
+        key = '|'.join([name.upper(), start_ts.isoformat(), freq, str(args.window), vs])
+        if pair:
+            key += '|pillar2'
+        return key + '|mid{}'.format(args.mid) if args.mid else key
 
     found, failed = [], []
     for code in codes:
@@ -1324,11 +1361,12 @@ def run_bigbar(args):
             recent = _span_bars(args.recent, freq, _bars_per_day(bars))
             # 回看段跨了换月 -> 换成实际主力合约, 它自己的 K 线连续, 价位可比
             if not args.no_adjust and is_continuous(code) and 'dominant_id' in bars.columns:
-                did = bars['dominant_id'].tail(n + recent).dropna().astype(str)
+                needed = (2 * n if pair else n) + recent + 1 + args.mid
+                did = bars['dominant_id'].tail(needed).dropna().astype(str)
                 if did.nunique() > 1 and did.iloc[-1] != code:
                     try:
                         b2 = _load_merged(did.iloc[-1], base, freq, start, end)
-                        if len(b2) >= n + recent:
+                        if len(b2) >= needed:
                             print('[dominant] {} 回看段内换过主力 -> 改用 {}'.format(code, did.iloc[-1]))
                             code, bars = did.iloc[-1], b2
                             n = parse_window(args.window, bars)
@@ -1344,7 +1382,7 @@ def run_bigbar(args):
             print('[skip] {} 样本不足: {} 根 < {}'.format(code, len(bars), n + 1))
             failed.append(code)
             continue
-        hits = find_big_bars(bars, n, recent, args.vs)
+        hits = find_big_bars(bars, n, recent, vs, pair=pair, mid=args.mid)
         last = bars.index[-1]
         if not hits:
             print('[ok]   {:<8} 无  ({} 根窗口, 最近 {} 根, 最新 {})'.format(code, n, recent, last))
@@ -1361,8 +1399,10 @@ def run_bigbar(args):
         h = new[0] if new else hits[-1]
         print('[HIT]  {:<8} {} 止 {} 涨跌 {:+g} > 前 {} 根{}最大 {:g}  (最近 {} 根内命中 {} 根{})'.format(
             h['name'], h['time'].strftime('%H:%M %m-%d'), '涨' if h['body'] > 0 else '跌',
-            h['body'], n, '反向' if args.vs == 'opposite' else '', h['ref'], recent, len(hits),
+            h['body'], n, '反向' if vs == 'opposite' else '', h['ref'], recent, len(hits),
             '' if new else ', 均已发过'))
+        if pair:
+            print('[HIT]  首次 {:%H:%M %m-%d} 涨跌 {:+g}'.format(h['first_time'], h['first_body']))
         if new:
             found.append(h)
 
@@ -1380,6 +1420,12 @@ def run_bigbar(args):
         # 前缀 [大K线] + 末尾标的组, 与强弱榜邮件("SA,NR;SP,UR. ... 化工 ...")区分开
         subject = '[大K线] {}, {}, {}, {} {}'.format(
             name.lower(), h['time'].strftime('%H:%M %m-%d'), freq, args.window, group)
+        if pair:
+            subject = '[双大K线{}] {}, {:%H:%M %m-%d} / {:%H:%M %m-%d}, {}, {} {}'.format(
+                '涨' if h['body'] > 0 else '跌', name.lower(), h['first_time'], h['time'],
+                freq, args.window, group)
+        if args.mid:
+            subject += ' mid{}'.format(args.mid)
         if send_email is None:
             print('[mail] (--no-mail) {}'.format(subject))
             continue
@@ -1426,13 +1472,17 @@ def build_parser():
                    help='不做换月回补(默认会比例回补价格跳空并排除持仓量台阶)')
     p.add_argument('--no-chart', action='store_true', help='只出表不画图')
     g = p.add_argument_group('大K线预警(给了 --pillar 就进入此模式, 不需要 start_date)')
-    g.add_argument('--pillar', nargs='+', default=None,
+    modes = g.add_mutually_exclusive_group()
+    modes.add_argument('--pillar2', nargs='+', help='窗口内两次同向大K线，默认比较反向涨跌')
+    modes.add_argument('--pillar', nargs='+', default=None,
                    help='板块名(化工)或品种列表(ru cu al), 可混写')
     g.add_argument('--download', '--dowload', dest='download', default=None,
                    help='从米筐下载的周期, 如 10m, 本地合并成 --freq(默认与 --freq 相同)')
     g.add_argument('--recent', default='3h',
-                   help='只看最近这段时间里新出现的 K 线: 3h / 90m(按交易时长) / 1d / 6(根), 默认 3h')
-    g.add_argument('--vs', choices=['all', 'opposite'], default='all',
+                   help='按信号时间筛选，启用 --mid 时按确认时间: 3h / 90m / 1d / 6(根)')
+    g.add_argument('--mid', type=int, default=0, metavar='N',
+                   help='最后一次大K线之后连续 N 根最高价均不超过前收与本收的中点，默认 0 关闭')
+    g.add_argument('--vs', choices=['all', 'opposite'],
                    help='all = 涨跌(C-前C)大于前 window 内所有 K 线的涨跌(默认); '
                         'opposite = 只需大于其中最大的反向涨跌')
     g.add_argument('--no-mail', action='store_true', help='只打印预警, 不发邮件')
@@ -1442,7 +1492,13 @@ def build_parser():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    args = build_parser().parse_args(argv)
+    for i in range(len(argv) - 1):
+        if argv[i:i + 2] == ['--vs', '--opposite']:
+            argv[i + 1] = 'opposite'
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.mid < 0:
+        parser.error('--mid 必须是非负整数')
     if args.list_sectors:
         return _run(args, argv, None)
     tee = _Tee(sys.stdout)
@@ -1463,7 +1519,7 @@ def _run(args, argv, tee):
               'python strength.py IF IH IC IM <start> <end>')
         return 0
 
-    if args.pillar:
+    if args.pillar or args.pillar2:
         return run_bigbar(args)
 
     rest = list(args.args)

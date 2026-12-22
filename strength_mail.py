@@ -191,7 +191,7 @@ def run_strength(argv):
 
 def process(cmd):
     argv = parse_command(cmd)
-    if '--pillar' in argv:
+    if '--pillar' in argv or '--pillar2' in argv:
         return run_bigbar(cmd, argv)
     desc = short_desc(argv)
     log('开始: {}'.format(cmd))
