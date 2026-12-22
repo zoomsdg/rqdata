@@ -163,6 +163,27 @@ def _append_tail(code: str, freq: str, cached: pd.DataFrame, c_end: dt.date, nee
     return df
 
 
+def _minute_cache_current(code, freq, last, now):
+    """按分钟线结束时间判断是否可能已有新线。未知周期保留原刷新逻辑。"""
+    if not re.fullmatch(r'[1-9]\d*m', freq) or last.date() != now.date() or last > now:
+        return False
+    bond = re.match(r'^(?:T|TF|TS|TL)\d', code.upper())
+    close = dt.time(15, 15) if bond else dt.time(15)
+    if close <= now.time() < dt.time(21):
+        return last.time() >= close
+    if not bond and dt.time(10, 15) <= now.time() < dt.time(10, 30):
+        return last.time() >= dt.time(10, 15)
+    if dt.time(11, 30) <= now.time() < dt.time(13, 30):
+        return last.time() >= dt.time(11, 30)
+    # 仅在同一连续交易时段内按周期推算。跨休市时段或短尾线收盘时重新检查。
+    periods = [(dt.time(9), dt.time(11, 30)), (dt.time(13, 30), close),
+               (dt.time(21), dt.time(23))]
+    if not bond and not re.match(r'^(?:IF|IH|IC|IM)\d', code.upper()):
+        periods[:1] = [(dt.time(9), dt.time(10, 15)), (dt.time(10, 30), dt.time(11, 30))]
+    return (now < last + dt.timedelta(minutes=int(freq[:-1]))
+            and any(start < last.time() <= now.time() < end for start, end in periods))
+
+
 def _ensure_data(code: str, freq: str, req_start: str, req_end: str) -> pd.DataFrame:
     """Return cached data covering [req_start, req_end], downloading if needed."""
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -178,8 +199,9 @@ def _ensure_data(code: str, freq: str, req_start: str, req_end: str) -> pd.DataF
     if cached is not None and not cached.empty:
         c_start = cached.index.min().date()
         c_end = cached.index.max().date()
-        # 缓存里有今天的 bar 也可能是盘中跑的残缺数据, 请求到今天时总要补一次
-        if c_start <= req_start_d and c_end >= need_end_d and need_end_d < today:
+        if (c_start <= req_start_d and c_end >= need_end_d
+                and (need_end_d < today or _minute_cache_current(
+                    code, freq, cached.index.max(), dt.datetime.now()))):
             need_download = False
         elif c_start <= req_start_d:
             # 前端已覆盖, 只缺尾部: 增量下载

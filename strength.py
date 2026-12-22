@@ -1252,7 +1252,7 @@ def _load_merged(code, base, freq, start, end):
 def find_big_bars(bars, n, recent, vs='all', *, pair=False, mid=0):
     """在最近 recent 根内完成确认的大K线。mid 指信号之后最高价不得超过中点的根数。
 
-    pair=True 时查窗口内两次同向大K线，仅对第二次做可选的中点确认。
+    pair=True 时两次同向大K线都须在最新 n 根内，仅对第二次做可选的中点确认。
     vs='all'      与前 n 根所有 K 线比
     vs='opposite' 只与前 n 根里方向相反的 K 线比(上涨比最大下跌, 下跌比最大上涨)
     返回命中的 bar 列表(时间先后), 每项为 dict。
@@ -1266,7 +1266,8 @@ def find_big_bars(bars, n, recent, vs='all', *, pair=False, mid=0):
     hits = []
     # recent 按确认时点计算，mid=0 时信号本身即为确认线。
     end = len(bars) - mid
-    start = max(n + 1, end - recent - n) if pair else max(n, end - recent)
+    # 双信号的窗口锚定最新行情，recent 和 mid 都不能将第一根的范围向前延伸。
+    start = max(n + 1, len(bars) - n) if pair else max(n, end - recent)
     previous = {}
     for i in range(start, end):
         b = body.iloc[i]
@@ -1283,10 +1284,10 @@ def find_big_bars(bars, n, recent, vs='all', *, pair=False, mid=0):
             hit = dict(i=i, time=bars.index[i], start=bars['bar_start'].iloc[i], body=b, ref=ref)
             if pair:
                 first = previous.get(b > 0)
-                previous[b > 0] = (i, bars.index[i], b)
-                if i < end - recent or first is None or i - first[0] > n:
+                previous[b > 0] = (bars.index[i], b)
+                if i < end - recent or first is None:
                     continue
-                hit.update(first_time=first[1], first_body=first[2])
+                hit.update(first_time=first[0], first_body=first[1])
             if mid:
                 follow = slice(i + 1, i + 1 + mid)
                 highs = bars['high'].iloc[follow]
@@ -1334,9 +1335,9 @@ def run_bigbar(args):
     end = dt.date.today().strftime('%Y%m%d')
     days = _window_days(args.window, freq)
     if pair:
-        bpd = max(1, 225 // _freq_minutes(freq))
-        days = 2 * days + _span_bars(args.recent, freq, bpd) / bpd
-    days += _window_days(args.mid, freq)
+        days *= 2
+    else:
+        days += _window_days(args.mid, freq)
     cal_days = int(np.ceil((days + 2) * 1.6)) + 15
     print('[plan] 中点确认: {} 根'.format(args.mid))
     start = (dt.date.today() - dt.timedelta(days=cal_days)).strftime('%Y%m%d')
@@ -1361,7 +1362,7 @@ def run_bigbar(args):
             recent = _span_bars(args.recent, freq, _bars_per_day(bars))
             # 回看段跨了换月 -> 换成实际主力合约, 它自己的 K 线连续, 价位可比
             if not args.no_adjust and is_continuous(code) and 'dominant_id' in bars.columns:
-                needed = (2 * n if pair else n) + recent + 1 + args.mid
+                needed = 2 * n + 1 if pair else n + recent + 1 + args.mid
                 did = bars['dominant_id'].tail(needed).dropna().astype(str)
                 if did.nunique() > 1 and did.iloc[-1] != code:
                     try:
@@ -1473,7 +1474,7 @@ def build_parser():
     p.add_argument('--no-chart', action='store_true', help='只出表不画图')
     g = p.add_argument_group('大K线预警(给了 --pillar 就进入此模式, 不需要 start_date)')
     modes = g.add_mutually_exclusive_group()
-    modes.add_argument('--pillar2', nargs='+', help='窗口内两次同向大K线，默认比较反向涨跌')
+    modes.add_argument('--pillar2', nargs='+', help='两次同向大K线均须在最新 --window 内，默认比较反向涨跌')
     modes.add_argument('--pillar', nargs='+', default=None,
                    help='板块名(化工)或品种列表(ru cu al), 可混写')
     g.add_argument('--download', '--dowload', dest='download', default=None,
