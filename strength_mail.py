@@ -50,8 +50,8 @@ COMMANDS = [
     # 'python strength.py --sector 农产品 20260901 --freq 30m --window 3d --session day',
     # 大K线预警(--pillar)由单独的计划任务 strength_alert 跑(命令写在该任务的参数里),
     # 不放在这里: 两个任务同时刻运行时会各发一封同样的预警。
-    # 'python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d --download 10m',
-    # 'python strength.py --pillar 焦煤钢矿 --freq 30m --window 3d --recent 1d --download 10m',
+    # 'python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d',
+    # 'python strength.py --pillar 焦煤钢矿 --freq 30m --window 3d --recent 1d',
 ]
 
 # 跑 strength.py 用的解释器; None = 与运行本脚本的同一个 python

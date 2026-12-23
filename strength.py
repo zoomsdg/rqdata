@@ -8,12 +8,12 @@
     python strength.py <品种或合约> [...] <start_date> [end_date] [--freq 30m] [--window 3d]
     python strength.py --sector <板块名> <start_date> [end_date] [...]
     python strength.py --list-sectors
-    python strength.py --pillar <板块名或品种> [...] --freq 30m --window 3d --recent 3h --download 10m
+    python strength.py --pillar <板块名或品种> [...] --freq 30m --window 3d --recent 3h [--download 5m]
 
 大K线预警(--pillar):
-    python strength.py --pillar 化工 --freq 30m --window 3d --recent 3h --download 10m
-    python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 3h --download 10m
-    从米筐下载 10m 主力 K 线(沿用 spread_data/ 缓存, 已有只补尾部), 本地按时钟合并成 30m;
+    python strength.py --pillar 化工 --freq 30m --window 3d --recent 3h
+    python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 3h
+    默认从米筐下载 5m 主力 K 线(沿用 spread_data/ 缓存, 已有只补尾部), 本地按时钟合并成 30m;
     最近 3h(交易时长, 30m 即最近 6 根)里若有某根 30m 的涨跌 |收-前收| 大于它之前 3 个交易日
     全部 K 线的涨跌, 就发邮件, 主题形如  [大K线] rb2703, 11:00 12-07, 30m, 3d 化工
     (合约为该 bar 所属实际主力, 时间为命中的最早那根 bar 的结束时间)。每个品种只报最早的一根;
@@ -1319,7 +1319,7 @@ def _save_sent(sent):
 def run_bigbar(args):
     """--pillar 模式: 下载 --download 周期主力 K 线(有缓存用缓存), 合并成 --freq,
     可选 --mid N 对信号做中点确认。"""
-    base = normalize_freq(args.download or args.freq)
+    base = normalize_freq(args.download)
     freq = normalize_freq(args.freq)
     for f in (base, freq):
         _freq_minutes(f)              # 只做校验: 两者都必须是分钟周期
@@ -1477,8 +1477,8 @@ def build_parser():
     modes.add_argument('--pillar2', nargs='+', help='两次同向大K线均须在最新 --window 内，默认比较反向涨跌')
     modes.add_argument('--pillar', nargs='+', default=None,
                    help='板块名(化工)或品种列表(ru cu al), 可混写')
-    g.add_argument('--download', '--dowload', dest='download', default=None,
-                   help='从米筐下载的周期, 如 10m, 本地合并成 --freq(默认与 --freq 相同)')
+    g.add_argument('--download', '--dowload', dest='download', default='5m',
+                   help='从米筐下载的周期(默认 %(default)s), 本地合并成 --freq，目标周期须为下载周期的整数倍')
     g.add_argument('--recent', default='3h',
                    help='按信号时间筛选，启用 --mid 时按确认时间: 3h / 90m / 1d / 6(根)')
     g.add_argument('--mid', type=int, default=0, metavar='N',

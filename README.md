@@ -220,12 +220,13 @@ python strength.py rb hc i 20260801 20260902 --freq 30m --window 3d
 给了 `--pillar` 就进入预警模式，不需要 start_date：
 
 ```powershell
-python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d --download 10m
+python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d
 python strength.py --pillar ru cu al zn ni --freq 30m --window 3d --recent 1d --download 10m --no-mail
 ```
 
-- 从米筐下载 `--download` 周期（10m）的主力 K 线，沿用 `spread_data/` 缓存（已有只补尾部），
-  本地按时钟对齐合并成 `--freq`（30m）。实测与米筐直接给的 30m 线逐根一致。
+- `--pillar` 和 `--pillar2` 默认下载 5 分钟主力 K 线，复用 `spread_data/` 缓存，本地按时钟合并成 `--freq` 指定的周期（默认 30 分钟）。
+  第二条命令用 `--download 10m` 改为下载 10 分钟线。目标周期须为下载周期的整数倍。
+- 旧版省略 `--download` 时，下载周期跟随 `--freq`。已有计划任务若写了 `--download 10m`，仍会下载 10 分钟线，删去该参数即可使用新的默认值。普通强弱榜仍按 `--freq` 下载。
 - 大K线的涨跌幅度 `|本根收盘价 − 前一根收盘价|` 须超过之前 `--window` 内的最大值（示例为 3 个交易日）。
   `--vs opposite` 只和反向涨跌比较。
 - 两种模式默认都不检查中点。加 `--mid N` 后，信号之后连续 N 根 K 线的最高价都须

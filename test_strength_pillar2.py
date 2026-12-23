@@ -14,6 +14,13 @@ def bars(changes):
 
 
 class PillarTests(unittest.TestCase):
+    def test_download_period(self):
+        parser = strength.build_parser()
+        for mode in ('--pillar', '--pillar2'):
+            args = [mode, '化工', '--freq', '30m']
+            self.assertEqual(parser.parse_args(args).download, '5m')
+            self.assertEqual(parser.parse_args(args + ['--download', '10m']).download, '10m')
+
     def test_pair(self):
         for sign in (1, -1):
             data = bars([sign * x for x in [0, -3, 1, -2, 5, -1, 0, 3]])
