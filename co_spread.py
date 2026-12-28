@@ -38,9 +38,13 @@
     python co_spread.py 2 y2701 1 p2701 20260701 20260905 30 --precise
 
 价差口径 --mode (跨品种时尤其重要):
-    price  (默认) 直接按报价相加减: Σ wi * Pi. 只适合同品种跨期/单位相同的品种;
+    核心区别:
+        --mode value 影响组合金额的计算方式，图表纵轴表示相对期初的组合盈亏(元)，不再是单纯的报价差;
+        --neutral 只负责按期初名义金额调整各腿手数，使名义金额尽量相等，不改变盈亏计算公式;
+        因此，等名义金额的实际盈亏通常使用 --mode value --neutral (value 现为默认模式).
+    price  直接按报价相加减: Σ wi * Pi. 只适合同品种跨期/单位相同的品种;
            跨品种时各腿单位、合约乘数不同, 数值没有经济含义.
-    value  按金额: Σ 手数i * Pi * 乘数i, 并减去期初值 => 曲线就是这组固定手数持仓的真实盈亏(元).
+    value  (默认) 按金额: Σ 手数i * Pi * 乘数i, 并减去期初值 => 曲线就是这组固定手数持仓的真实盈亏(元).
            系数视为"手数". 会打印各腿每手名义金额与名义金额中性配比;
            --neutral   以首腿手数为基准, 其余腿按期初名义金额中性自动配手数(取整)
            --mult SC=1000,BU=10   覆盖/补充合约乘数(内置表没有的品种会尝试向米筐查询)
@@ -49,7 +53,7 @@
            --beta coef 直接用命令行系数作为 β.
            会画出均值 ±1σ/±2σ 带, 打印 z-score、均值回归半衰期与 Engle-Granger 式 ADF t 值.
 
-    python co_spread.py 1 sc2701 1 bu2701 20260701 20260905 1d --mode value --neutral
+    python co_spread.py 1 lu2701 1 fu2701 20261008 20261231 1d --mode value --neutral
     python co_spread.py sc2701 bu2701 20260701 20260905 1d --mode ratio
 
 数据从米筐(rqdatac)获取并以 pickle 形式缓存到本项目下的 spread_data/, 与 spread.py 共用缓存。
@@ -444,7 +448,7 @@ def parse_args(argv):
                    help='价差展示方式: auto=指定周期时用K线, 否则曲线')
     p.add_argument('--precise', action='store_true',
                    help='额外下载 1 分钟数据, 用真实分钟组合价差修正 K 线影线(更准, 但下载更慢)')
-    p.add_argument('--mode', choices=MODES, default='price',
+    p.add_argument('--mode', choices=MODES, default='value',
                    help='price=报价直接加减; value=按金额(手数*价格*乘数)的盈亏; '
                         'ratio=对数价差 ln(P1)-Σβ*ln(Pi)')
     p.add_argument('--neutral', action='store_true',
