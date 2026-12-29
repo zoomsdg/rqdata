@@ -294,7 +294,25 @@ python strength_mail.py                       # 跑 COMMANDS 里的全部命令
 python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m --window 3d"
 ```
 
-作为 Windows 计划任务运行：程序填 python.exe 的绝对路径，参数填 `strength_mail.py`，"起始于"填项目目录。命令里不写 end_date，每次都会取到最新截面。邮箱账号、授权码和收件人放在 `.env`，见 [四、口令配置](#四口令配置米筐-license--邮箱)。
+#### Windows 计划任务
+
+程序填 `cmd.exe`，参数填 `/c "D:\tools\rcdata\run_p_sectors_StrenghtWeak.bat"`，起始目录填项目目录。大 K 线任务换用下表中的另一个文件名。按本机安装位置调整路径。
+
+| 任务 | BAT 入口 | 启动日志 |
+|---|---|---|
+| 强弱榜 strength_mail | `run_p_sectors_StrenghtWeak.bat` | `strength_mail_task.log` |
+| 大 K 线 strength_alert | `run_p_bigkxianMid2_doublebigk.bat` | `strength_alert_task.log` |
+
+两个 BAT 都指定使用 ntfy.sh。在本机 `.env` 填写手机订阅的 `NTFY_TOPIC`，需要认证时填写 `NTFY_TOKEN`。可通过环境变量 `RC_PYTHON` 指定 Python 解释器路径。
+
+在项目目录运行以下自检，检查依赖导入和大 K 线命令参数。自检不取行情、不发通知，结果写入各自的启动日志。
+
+```powershell
+.\run_p_sectors_StrenghtWeak.bat --check
+.\run_p_bigkxianMid2_doublebigk.bat --check
+```
+
+排查时先按时间查看启动日志中的 Python 路径、错误输出和 `END exit_code`，再查业务日志 `strength_mail.log`。任务历史显示完成时仍需检查返回码。若返回 `9009` 且命令被截断，检查 BAT 是否保留 CRLF 换行。若命令完整，检查解释器路径。
 
 大K线预警（`--pillar`）由 strength.py 自己判断、有命中才发信。强弱榜与预警拆成两个计划任务：
 
@@ -303,7 +321,7 @@ python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m 
 | `strength_mail` | 12:00、20:45 | `strength_mail.py` | 跑 `COMMANDS` 里的强弱榜命令 |
 | `strength_alert` | 08:30、12:00、20:45 | `strength_mail.py "<预警命令1>" "<预警命令2>"` | 只跑预警，08:30 提前查出夜盘大 K 线 |
 
-预警命令只写在 `strength_alert` 的参数里，不要同时放进 `COMMANDS`：两个任务同一时刻运行时，
+预警命令只写在 `strength_alert` 的 BAT 里，不要同时放进 `COMMANDS`：两个任务同一时刻运行时，
 都会读到"还没发过"，同一根 K 线会各发一封。
 
 强弱榜不放在 08:30：板块里有无夜盘品种，截面会对齐到前一天 15:00，结果与前一晚 20:45 的完全相同。

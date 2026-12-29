@@ -8,6 +8,8 @@ strength_data/
 RB_88_daily.csv
 RB_dominant_daily.csv
 strength_mail.log
+strength_mail_task.log
+strength_alert_task.log
 kline_mail.log
 kline_mail_task.log
 kline_sent.json
