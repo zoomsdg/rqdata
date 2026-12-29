@@ -45,10 +45,10 @@ from envconf import require  # 读取 .env 里的口令
 # ============================ 配置区(按需修改) ============================
 
 COMMANDS = [
-    'python strength.py --sector 化工 20260901 --freq 10m --window 3d',
-    'python strength.py --sector 有色 20260901 --freq 10m --window 3d',
-    'python strength.py --sector 焦煤钢矿 20261007 --freq 10m --window 3d',
-    'python strength.py --sector 能源 20261007 --freq 10m --window 3d',
+    'python strength.py --sector 化工 20260901 --freq 5m --window 2d',
+    'python strength.py --sector 有色 20260901 --freq 5m --window 2d',
+    'python strength.py --sector 焦煤钢矿 20261007 --freq 5m --window 2d',
+    'python strength.py --sector 能源 20261007 --freq 5m --window 2d',
     # 'python strength.py --sector 农产品 20260901 --freq 30m --window 3d --session day',
     # 大K线预警(--pillar)由单独的计划任务 strength_alert 跑(命令写在该任务的参数里),
     # 不放在这里: 两个任务同时刻运行时会各发一封同样的预警。

@@ -25,10 +25,12 @@
 
     python strength.py --list-sectors                              # 1. 看有哪些板块
 
-    python strength.py --sector 有色 20260901 20260915 --freq 30m --window 3d
-    python strength.py --sector 农产品 20260901 20260915 --freq 30m --window 3d --session day
-    python strength.py ru cu al zn ni 20260901 20260915 --freq 30m
-    python strength.py --sector 焦煤钢矿 20260801 20260915 --freq 1d --window 20
+    python strength.py --sector 有色 20261101 20270131 --freq 30m --window 3d
+    python strength.py --sector 农产品 20261101 20270131  --freq 30m --window 3d --session day
+    python strength.py ru cu al zn ni 20261101 20270131  --freq 30m
+    python strength.py --sector 焦煤钢矿 20261101 20270131  --freq 1d --window 20
+    python strength.py --sector 化工 20261101 20270131 --freq 5m --window 1d
+    
 
 夜盘结构不一致(板块内常见: 农产品只有 CS 有夜盘, 有色的 LC/PS/SI 无夜盘, 贵金属 AG/AU
 到 02:30 而 PD/PT 无夜盘)时, 固定 bar 数的窗口覆盖的物理时长不同, 横截面就不可比:
@@ -160,8 +162,8 @@ DOWN_COLOR = '#2ca02c'  # 弱: 绿
 
 # 合成权重: 键为指标列名, 值为权重(和为 1)
 COMPOSITE_WEIGHTS = {
-    'z_disp':       0.25,   # A 幅度
-    'er_signed':    0.10,   # B 趋势质量
+    'z_disp':       0.20,   # A 幅度
+    'er_signed':    0.15,   # B 趋势质量
     'reg_t':        0.10,
     'di_diff':      0.05,
     'clv':          0.08,   # C 微观结构

@@ -12,3 +12,4 @@ kline_mail.log
 kline_mail_task.log
 kline_sent.json
 kline_sent.tmp
+*.png
