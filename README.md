@@ -383,3 +383,20 @@ MAIL_TO=收件邮箱1,收件邮箱2
 - 缺少某项配置时，脚本会提示该在 `.env` 里加哪一行。
 - notebook 修改 `.env` 后重启 kernel 即可生效。
 - 环境变量名为小写 `password`，Windows 下大小写不敏感。
+
+### 通知方式配置
+
+`strength.py`、`strength_mail.py` 和 `kline_mail.py` 共用 `strength_mail.py` 的统一通知入口。复制 `.env.example` 为 `.env` 后，在其中选择实际发送方式：
+
+```ini
+# email 或 ntfy，默认是 email
+NOTIFY_BACKEND=ntfy
+
+# 手机 ntfy App 订阅 https://ntfy.sh/<NTFY_TOPIC>
+NTFY_SERVER=https://ntfy.sh
+NTFY_TOPIC=你的随机长主题名
+NTFY_TOKEN=
+NTFY_PRIORITY=high
+```
+
+`NOTIFY_BACKEND=email` 时沿用原来的 SMTP 配置。`NOTIFY_BACKEND=ntfy` 时不读取 SMTP 配置，通知通过 ntfy HTTP API 发送。`kline_mail.py` 的 `KLINE_MAIL_TO` 仅在邮箱方式下生效。
