@@ -1,21 +1,29 @@
-﻿"""瀹氭椂璺?strength.py 寮哄急姒? 鎶婃渶寮轰袱涓?/ 鏈€寮变袱涓彂閭欢.
+"""定时跑 strength.py 强弱榜, 把最强两个 / 最弱两个发邮件.
 
-渚?Windows 璁″垝浠诲姟璋冪敤:
-    绋嬪簭:    D:\\tools\\rcdata\\venv\\Scripts\\python.exe   (鎴栦綘鐨?python.exe 缁濆璺緞)
-    鍙傛暟:    strength_mail.py
-    璧峰浜?  D:\\tools\\rcdata
+供 Windows 计划任务调用:
+    程序:    D:\\tools\\rcdata\\venv\\Scripts\\python.exe   (或你的 python.exe 绝对路径)
+    参数:    strength_mail.py
+    起始于:  D:\\tools\\rcdata
 
-瑕佽窇鍝簺鍛戒护鏀逛笅闈?COMMANDS(涓€琛屼竴鏉? 鐩存帴绮樿创 strength.py 鐨勫懡浠よ鍗冲彲),
-澶氭潯鎸夐『搴忔墽琛? 姣忔潯鍗曠嫭鍙戜竴灏侀偖浠躲€備篃鍙互涓存椂鍦ㄥ懡浠よ缁欎竴鏉?
-    python strength_mail.py "python strength.py --sector 鏈夎壊 20260901 --freq 30m --window 3d"
+要跑哪些命令改下面 COMMANDS(一行一条, 直接粘贴 strength.py 的命令行即可),
+多条按顺序执行, 每条单独发一封邮件。也可以临时在命令行给一条:
+    python strength_mail.py "python strength.py --sector 有色 20260901 --freq 30m --window 3d"
 
-閭欢鍙湁涓婚, 姝ｆ枃涓虹┖(鏄庣粏瑙?strength_data/ 涓嬬殑 csv/txt 鎶ュ憡), 涓婚褰㈠:
-    PL,PP;SP,UR. 15:00 12-04 鏈夎壊 20260901 f 30m w 3d
-鍏朵腑 ';' 鍓嶆槸鏈€寮轰袱涓?寮?>寮?, 鍚庢槸鏈€寮变袱涓?浠嶆寜寮?>寮? 鏈€鍚庝竴涓渶寮?;
-鏃堕棿鏄埅闈㈤偅鏍?K 绾跨殑缁撴潫鏃堕棿(鏃ョ嚎鍙湁鏃ユ湡), 涓嶆槸鍙戜俊鏃堕棿銆?COMMANDS 閲屽甫 --pillar 鐨勬槸澶绾块璀? 鐢?strength.py 鑷繁鍒ゆ柇銆佹湁鍛戒腑鎵嶅彂淇?涓婚濡?    [澶绾縘 ru2705, 15:00 12-07, 30m, 3d 鍖栧伐), 鍚屼竴鏍?bar 鍙彂涓€娆?strength_data/bigbar_sent.json),
-鎵€浠ヨ鍒掍换鍔″彲浠ュ紑寰楁瘮 --recent 鏇村瘑(濡傛瘡 30 鍒嗛挓), 涓嶄細閲嶅鍙戙€?闈炰氦鏄撴棩(鍛ㄦ湯/鑺傚亣鏃? 鎸夌背绛愪氦鏄撴棩鍘?鐩存帴閫€鍑轰笉鍙戦偖浠? 寮哄埗杩愯鍔?--force銆?鎴潰鏃╀簬涓婁竴涓氦鏄撴棩(濡傜背绛愮櫥褰曞け璐ャ€佺敤浜嗘棫缂撳瓨)鏃? 涓婚鍓嶅姞 [鏁版嵁杩囨棫]銆?
-涓嶅啓 end_date 鏃?strength.py 榛樿鎴鍒颁粖澶? 瀹氭椂浠诲姟閲屾帹鑽愯繖鏍峰啓, 姣忔閮芥槸鏈€鏂版埅闈€?绫崇瓙 license 涓庨偖绠辫处鍙?鎺堟潈鐮侀兘鏀惧湪椤圭洰鏍圭洰褰?.env(涓嶆彁浜? 妯℃澘瑙?.env.example),
-璁″垝浠诲姟涓嶇户鎵?PowerShell 閲屼复鏃惰鐨?$env:..., 浣?.env 鎸夋枃浠朵綅缃鍙? 浠讳綍宸ヤ綔鐩綍閮界敓鏁堛€?杩愯鏃ュ織: strength_mail.log(涓庢湰鏂囦欢鍚岀洰褰?銆?"""
+邮件只有主题, 正文为空(明细见 strength_data/ 下的 csv/txt 报告), 主题形如:
+    PL,PP;SP,UR. 15:00 12-04 有色 20260901 f 30m w 3d
+其中 ';' 前是最强两个(强->弱), 后是最弱两个(仍按强->弱, 最后一个最弱);
+时间是截面那根 K 线的结束时间(日线只有日期), 不是发信时间。
+COMMANDS 里带 --pillar 的是大K线预警: 由 strength.py 自己判断、有命中才发信(主题如
+    [大K线] ru2705, 15:00 12-07, 30m, 3d 化工), 同一根 bar 只发一次(strength_data/bigbar_sent.json),
+所以计划任务可以开得比 --recent 更密(如每 30 分钟), 不会重复发。
+非交易日(周末/节假日, 按米筐交易日历)直接退出不发邮件, 强制运行加 --force。
+截面早于上一个交易日(如米筐登录失败、用了旧缓存)时, 主题前加 [数据过旧]。
+
+不写 end_date 时 strength.py 默认截止到今天, 定时任务里推荐这样写, 每次都是最新截面。
+米筐 license 与邮箱账号/授权码都放在项目根目录 .env(不提交, 模板见 .env.example),
+计划任务不继承 PowerShell 里临时设的 $env:..., 但 .env 按文件位置读取, 任何工作目录都生效。
+运行日志: strength_mail.log(与本文件同目录)。
+"""
 
 import datetime as dt
 import os
@@ -32,28 +40,30 @@ from email.mime.text import MIMEText
 
 import pandas as pd
 
-from envconf import require  # 璇诲彇 .env 閲岀殑鍙ｄ护
+from envconf import require  # 读取 .env 里的口令
 
-# ============================ 閰嶇疆鍖?鎸夐渶淇敼) ============================
+# ============================ 配置区(按需修改) ============================
 
 COMMANDS = [
-    'python strength.py --sector 鍖栧伐 20260901 --freq 5m --window 2d',
-    'python strength.py --sector 鏈夎壊 20260901 --freq 5m --window 2d',
-    'python strength.py --sector 鐒︾叅閽㈢熆 20261007 --freq 5m --window 2d',
-    'python strength.py --sector 鑳芥簮 20261007 --freq 5m --window 2d',
-    # 'python strength.py --sector 鍐滀骇鍝?20260901 --freq 30m --window 3d --session day',
-    # 澶绾块璀?--pillar)鐢卞崟鐙殑璁″垝浠诲姟 strength_alert 璺?鍛戒护鍐欏湪璇ヤ换鍔＄殑鍙傛暟閲?,
-    # 涓嶆斁鍦ㄨ繖閲? 涓や釜浠诲姟鍚屾椂鍒昏繍琛屾椂浼氬悇鍙戜竴灏佸悓鏍风殑棰勮銆?    # 'python strength.py --pillar 鍖栧伐 --freq 30m --window 3d --recent 1d',
-    # 'python strength.py --pillar 鐒︾叅閽㈢熆 --freq 30m --window 3d --recent 1d',
+    'python strength.py --sector 化工 20260901 --freq 10m --window 3d',
+    'python strength.py --sector 有色 20260901 --freq 10m --window 3d',
+    'python strength.py --sector 焦煤钢矿 20261007 --freq 10m --window 3d',
+    'python strength.py --sector 能源 20261007 --freq 10m --window 3d',
+    # 'python strength.py --sector 农产品 20260901 --freq 30m --window 3d --session day',
+    # 大K线预警(--pillar)由单独的计划任务 strength_alert 跑(命令写在该任务的参数里),
+    # 不放在这里: 两个任务同时刻运行时会各发一封同样的预警。
+    # 'python strength.py --pillar 化工 --freq 30m --window 3d --recent 1d',
+    # 'python strength.py --pillar 焦煤钢矿 --freq 30m --window 3d --recent 1d',
 ]
 
-# 璺?strength.py 鐢ㄧ殑瑙ｉ噴鍣? None = 涓庤繍琛屾湰鑴氭湰鐨勫悓涓€涓?python
+# 跑 strength.py 用的解释器; None = 与运行本脚本的同一个 python
 PYTHON = None
-TIMEOUT_SEC = 5 * 60          # 鍗曟潯鍛戒护瓒呮椂
-TOP_N = 2                      # 鏈€寮?鏈€寮卞悇鍙栧嚑涓?MAIL_ON_ERROR = True           # 鍛戒护澶辫触鏃朵篃鍙戜竴灏佸け璐ラ€氱煡
+TIMEOUT_SEC = 5 * 60          # 单条命令超时
+TOP_N = 2                      # 最强/最弱各取几个
+MAIL_ON_ERROR = True           # 命令失败时也发一封失败通知
 
-# 閭璐﹀彿/鎺堟潈鐮?鏀朵欢浜轰笉鍐欏湪杩欓噷, 鏀惧湪 .env (瑙?.env.example):
-#   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_TOKEN / MAIL_TO(澶氫釜鐢ㄩ€楀彿鍒嗛殧)
+# 邮箱账号/授权码/收件人不写在这里, 放在 .env (见 .env.example):
+#   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_TOKEN / MAIL_TO(多个用逗号分隔)
 
 # ==========================================================================
 
@@ -67,16 +77,16 @@ NTFY_PRIORITY = os.environ.get('NTFY_PRIORITY', 'high').strip() or 'high'
 
 
 def mail_config():
-    """鍦ㄥ彂淇℃椂鎵嶆牎楠? 缂洪」鏃剁粰鍑烘彁绀?涓嶅奖鍝?strength.py 鏈韩杩愯)銆?""
-    user = require('SMTP_USER', '鍙戜欢閭')
-    token = require('SMTP_TOKEN', '閭 SMTP 鎺堟潈鐮?)
-    to = [a.strip() for a in require('MAIL_TO', '鏀朵欢閭').split(',') if a.strip()]
+    """在发信时才校验, 缺项时给出提示(不影响 strength.py 本身运行)。"""
+    user = require('SMTP_USER', '发件邮箱')
+    token = require('SMTP_TOKEN', '邮箱 SMTP 授权码')
+    to = [a.strip() for a in require('MAIL_TO', '收件邮箱').split(',') if a.strip()]
     return user, token, to
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 STRENGTH_PY = os.path.join(PROJECT_DIR, 'strength.py')
 LOG_FILE = os.path.join(PROJECT_DIR, 'strength_mail.log')
-STALE_BEFORE = None   # 鎴潰鏃╀簬杩欎竴澶?涓婁竴涓氦鏄撴棩)瑙嗕负鏁版嵁杩囨棫, 鐢?main 璁剧疆
+STALE_BEFORE = None   # 截面早于这一天(上一个交易日)视为数据过旧, 由 main 设置
 
 
 def log(msg):
@@ -104,19 +114,19 @@ def _send_email(subject, body, config=None):
         server.login(user, token)
         server.sendmail(user, to, msg.as_string())
         server.quit()
-        log('閭欢宸插彂閫? {}'.format(subject))
+        log('邮件已发送: {}'.format(subject))
         return True
     except (Exception, SystemExit) as e:
-        log('閭欢鍙戦€佸け璐? {}'.format(e))
+        log('邮件发送失败: {}'.format(e))
         return False
 
 
 def _send_ntfy(subject, body):
-    """閫氳繃 ntfy HTTP API 鍙戦€併€傛爣棰樻斁鍦?URL 鍙傛暟锛屾敮鎸佷腑鏂囨爣棰樸€?""
+    """通过 ntfy HTTP API 发送。标题放在 URL 参数，支持中文标题。"""
     if not NTFY_TOPIC:
-        raise SystemExit('缂哄皯閰嶇疆 NTFY_TOPIC锛坣tfy 璁㈤槄涓婚锛?)
+        raise SystemExit('缺少配置 NTFY_TOPIC（ntfy 订阅主题）')
     query = urllib.parse.urlencode({
-        'title': subject or '鏈熻揣棰勮',
+        'title': subject or '期货预警',
         'priority': NTFY_PRIORITY,
         'tags': 'warning',
     })
@@ -136,22 +146,22 @@ def _send_ntfy(subject, body):
 
 
 def send_email(subject, body):
-    """缁熶竴閫氱煡鍏ュ彛锛屼繚鐣欐棫鍑芥暟鍚嶄互鍏煎 strength.py 鍜?kline_mail.py銆?""
+    """统一通知入口，保留旧函数名以兼容 strength.py 和 kline_mail.py。"""
     try:
         if NOTIFY_BACKEND in ('email', 'smtp', 'mail'):
             return _send_email(subject, body)
         if NOTIFY_BACKEND == 'ntfy':
             _send_ntfy(subject, body)
-            log('ntfy 宸插彂閫? {}'.format(subject))
+            log('ntfy 已发送: {}'.format(subject))
             return True
-        raise ValueError('NOTIFY_BACKEND 鍙兘鏄?email 鎴?ntfy锛屽綋鍓嶄负 {!r}'.format(NOTIFY_BACKEND))
+        raise ValueError('NOTIFY_BACKEND 只能是 email 或 ntfy，当前为 {!r}'.format(NOTIFY_BACKEND))
     except (Exception, SystemExit) as e:
-        log('{} 鍙戦€佸け璐? {}'.format(NOTIFY_BACKEND, e))
+        log('{} 发送失败: {}'.format(NOTIFY_BACKEND, e))
         return False
 
 
 def parse_command(cmd):
-    """'python strength.py --sector 鏈夎壊 ...' -> ['--sector', '鏈夎壊', ...]"""
+    """'python strength.py --sector 有色 ...' -> ['--sector', '有色', ...]"""
     toks = shlex.split(cmd, posix=True)
     while toks and (os.path.basename(toks[0]).lower().startswith('python')
                     or os.path.basename(toks[0]).lower() == 'strength.py'):
@@ -160,7 +170,7 @@ def parse_command(cmd):
 
 
 def short_desc(argv):
-    """['--sector','鏈夎壊','20260901','--freq','30m','--window','3d'] -> '鏈夎壊 20260901 f 30m w 3d'"""
+    """['--sector','有色','20260901','--freq','30m','--window','3d'] -> '有色 20260901 f 30m w 3d'"""
     abbr = {'--freq': 'f', '--window': 'w', '--session': 's', '--asof': 'asof'}
     words, opts, i = [], [], 0
     while i < len(argv):
@@ -185,42 +195,44 @@ def short_desc(argv):
 
 
 def display_names(codes):
-    """RB88 / RB2701 -> RB; 鑻ュ幓鎺夋暟瀛楀悗鏈夐噸鍚?鍚屽搧绉嶄笉鍚屽悎绾?, 淇濈暀瀹屾暣浠ｇ爜銆?""
+    """RB88 / RB2701 -> RB; 若去掉数字后有重名(同品种不同合约), 保留完整代码。"""
     short = [re.sub(r'\d+$', '', c) for c in codes]
     return short if len(set(short)) == len(short) else list(codes)
 
 
 def _call_strength(argv):
-    """璺?strength.py, 澶辫触鎶涘紓甯? 鎴愬姛杩斿洖 (stdout, 鍏ㄩ儴杈撳嚭)銆?""
-    env = dict(os.environ, PYTHONIOENCODING='utf-8', MPLBACKEND='Agg')  # Agg: plt.show 涓嶉樆濉?    cmd = [PYTHON or sys.executable, STRENGTH_PY] + argv
+    """跑 strength.py, 失败抛异常, 成功返回 (stdout, 全部输出)。"""
+    env = dict(os.environ, PYTHONIOENCODING='utf-8', MPLBACKEND='Agg')  # Agg: plt.show 不阻塞
+    cmd = [PYTHON or sys.executable, STRENGTH_PY] + argv
     proc = subprocess.run(cmd, cwd=PROJECT_DIR, env=env, capture_output=True,
                           timeout=TIMEOUT_SEC, encoding='utf-8', errors='replace')
     out = (proc.stdout or '') + (proc.stderr or '')
     if proc.returncode != 0:
-        raise RuntimeError('strength.py 閫€鍑虹爜 {}\n{}'.format(proc.returncode, out[-3000:]))
+        raise RuntimeError('strength.py 退出码 {}\n{}'.format(proc.returncode, out[-3000:]))
     return proc.stdout or '', out
 
 
 def run_bigbar(cmd, argv):
-    """--pillar 澶绾块璀? strength.py 鑷繁鍒ゆ柇骞跺彂淇?鍙戜俊璁板綍涔熷啓杩涙湰鏃ュ織), 杩欓噷鍙缁撴灉銆?""
-    log('寮€濮? {}'.format(cmd))
+    """--pillar 大K线预警: strength.py 自己判断并发信(发信记录也写进本日志), 这里只记结果。"""
+    log('开始: {}'.format(cmd))
     stdout, _ = _call_strength(argv)
     lines = [ln for ln in stdout.splitlines()
              if ln.startswith(('[HIT]', '[mail]', '[result]', '[dominant]'))]
     for ln in lines:
         log('  ' + ln)
-    # 鍙戜俊鏈韩鐢?strength.py 閲岀殑 send_email 璁拌繘鏃ュ織; 澶辫触鏃跺畠鍙涓嶆姏, 杩欓噷浠庤緭鍑鸿瘑鍒?    return '閭欢鍙戦€佸け璐? not in stdout
+    # 发信本身由 strength.py 里的 send_email 记进日志; 失败时它只记不抛, 这里从输出识别
+    return '邮件发送失败' not in stdout
 
 
 def run_strength(argv):
-    """璺?strength.py, 杩斿洖鎸夊己寮卞垎鎺掑ソ搴忕殑鎶ュ憡 DataFrame銆?""
+    """跑 strength.py, 返回按强弱分排好序的报告 DataFrame。"""
     stdout, out = _call_strength(argv)
-    m = re.search(r'^\[data\]\s+宸蹭繚瀛榎s+(.+\.csv)\s*$', stdout, re.M)
+    m = re.search(r'^\[data\]\s+已保存\s+(.+\.csv)\s*$', stdout, re.M)
     if not m:
-        raise RuntimeError('杈撳嚭涓壘涓嶅埌缁撴灉 CSV 璺緞\n{}'.format(out[-3000:]))
+        raise RuntimeError('输出中找不到结果 CSV 路径\n{}'.format(out[-3000:]))
     csv_path = m.group(1).strip()
     rep = pd.read_csv(csv_path, index_col=0, encoding='utf-8-sig')
-    return rep.sort_values('寮哄急鍒?, ascending=False)
+    return rep.sort_values('强弱分', ascending=False)
 
 
 def process(cmd):
@@ -228,31 +240,32 @@ def process(cmd):
     if '--pillar' in argv or '--pillar2' in argv:
         return run_bigbar(cmd, argv)
     desc = short_desc(argv)
-    log('寮€濮? {}'.format(cmd))
+    log('开始: {}'.format(cmd))
     rep = run_strength(argv)
     if len(rep) < 2:
-        raise RuntimeError('鏈夋晥鏍囩殑涓嶈冻 2 涓? 鏃犳硶鎺掑己寮?)
+        raise RuntimeError('有效标的不足 2 个, 无法排强弱')
     n = min(TOP_N, len(rep) // 2) or 1
     names = display_names(list(rep.index))
     strong, weak = names[:n], names[-n:]
     asof = pd.to_datetime(rep['asof'], errors='coerce').max() if 'asof' in rep else pd.NaT
     if pd.isna(asof):
         stamp = dt.datetime.now().strftime('%H:%M %m-%d')
-    else:       # 绫崇瓙鍒嗛挓 K 绾挎椂闂存埑鍗?bar 缁撴潫鏃堕棿; 鏃ョ嚎鏃堕棿涓?00:00, 鍙啓鏃ユ湡
+    else:       # 米筐分钟 K 线时间戳即 bar 结束时间; 日线时间为 00:00, 只写日期
         stamp = asof.strftime('%m-%d' if asof == asof.normalize() else '%H:%M %m-%d')
     line = '{};{}. {} {}'.format(','.join(strong), ','.join(weak), stamp, desc)
     if pd.notna(asof) and STALE_BEFORE and asof.date() < STALE_BEFORE:
-        # 绫崇瓙鐧诲綍澶辫触鏃?strength.py 浼氶€€鍥炴棫缂撳瓨, 杩欓噷鎻愰啋缁撴灉涓嶆槸鏈€鏂?        line = '[鏁版嵁杩囨棫] ' + line
+        # 米筐登录失败时 strength.py 会退回旧缓存, 这里提醒结果不是最新
+        line = '[数据过旧] ' + line
 
-    log('缁撴灉: {}'.format(line))
-    return send_email(line, '')         # 鍙敤涓婚, 姝ｆ枃鐣欑┖
+    log('结果: {}'.format(line))
+    return send_email(line, '')         # 只用主题, 正文留空
 
 
 CALENDAR_CSV = os.path.join(PROJECT_DIR, 'spread_data', 'trading_dates.csv')
 
 
 def trading_dates(year):
-    """褰撳勾浜ゆ槗鏃?鍚妭鍋囨棩浼戝競淇℃伅)銆備紭鍏堢背绛愬湪绾垮彇骞剁紦瀛? 鍙栦笉鍒扮敤缂撳瓨; 閮芥病鏈夎繑鍥?None銆?""
+    """当年交易日(含节假日休市信息)。优先米筐在线取并缓存; 取不到用缓存; 都没有返回 None。"""
     try:
         import spread
         import rqdatac
@@ -265,7 +278,8 @@ def trading_dates(year):
             keep = [d for d in old if d.year != year]
             pd.Series(sorted(keep + days), name='date').to_csv(CALENDAR_CSV, index=False)
             return days
-    except BaseException as e:      # 鍚?SystemExit(缂哄彛浠? 涓庤璇佸け璐?        log('[calendar] 鍦ㄧ嚎鍙栦氦鏄撴棩鍘嗗け璐? 鏀圭敤鏈湴缂撳瓨: {}'.format(str(e).splitlines()[0][:120]))
+    except BaseException as e:      # 含 SystemExit(缺口令) 与认证失败
+        log('[calendar] 在线取交易日历失败, 改用本地缓存: {}'.format(str(e).splitlines()[0][:120]))
     days = [d for d in _read_calendar() if d.year == year]
     return days or None
 
@@ -277,16 +291,17 @@ def _read_calendar():
 
 
 def check_trading_day(today):
-    """杩斿洖 (鏄惁浜ゆ槗鏃? 涓婁竴涓氦鏄撴棩鎴?None)銆傛病鏈夋棩鍘嗘椂鍙寜鍛ㄦ湯鍒ゆ柇銆?""
+    """返回 (是否交易日, 上一个交易日或 None)。没有日历时只按周末判断。"""
     days = trading_dates(today.year)
     if days is None:
-        log('[calendar] 鏃犱氦鏄撴棩鍘? 鍙寜鍛ㄦ湯鍒ゆ柇(鑺傚亣鏃ヨ瘑鍒笉鍒?')
+        log('[calendar] 无交易日历, 只按周末判断(节假日识别不到)')
         prev = today - dt.timedelta(days=1)
         while prev.weekday() >= 5:
             prev -= dt.timedelta(days=1)
         return today.weekday() < 5, prev
     prev = [d for d in days if d < today]
-    if not prev:                    # 骞村垵绗竴澶? 涓婁竴涓氦鏄撴棩鍦ㄥ幓骞?        last = trading_dates(today.year - 1) or []
+    if not prev:                    # 年初第一天, 上一个交易日在去年
+        last = trading_dates(today.year - 1) or []
         prev = last
     return today in days, (prev[-1] if prev else None)
 
@@ -299,7 +314,7 @@ def main(argv=None):
     today = dt.date.today()
     is_trading, prev_day = check_trading_day(today)
     if not is_trading and not force:
-        log('浠婂ぉ {} 涓嶆槸浜ゆ槗鏃?鍛ㄦ湯/鑺傚亣鏃?, 涓嶈繍琛屻€佷笉鍙戦偖浠躲€傚己鍒惰繍琛屽姞 --force'.format(today))
+        log('今天 {} 不是交易日(周末/节假日), 不运行、不发邮件。强制运行加 --force'.format(today))
         return 0
     global STALE_BEFORE
     STALE_BEFORE = prev_day
@@ -310,16 +325,13 @@ def main(argv=None):
         except Exception as e:
             ok = False
             err = ''.join(traceback.format_exception(type(e), e, e.__traceback__))
-            log('澶辫触: {}\n{}'.format(cmd, err))
+            log('失败: {}\n{}'.format(cmd, err))
             if MAIL_ON_ERROR:
                 stamp = dt.datetime.now().strftime('%Y-%m-%d %H:%M')
-                send_email('[澶辫触] 銆恵}銆?{}'.format(stamp, short_desc(parse_command(cmd))),
-                           '璋冪敤鍛戒护: {}\n\n{}'.format(cmd, err))
+                send_email('[失败] 【{}】 {}'.format(stamp, short_desc(parse_command(cmd))),
+                           '调用命令: {}\n\n{}'.format(cmd, err))
     return 0 if ok else 1
 
 
 if __name__ == '__main__':
     sys.exit(main())
-
-
-
